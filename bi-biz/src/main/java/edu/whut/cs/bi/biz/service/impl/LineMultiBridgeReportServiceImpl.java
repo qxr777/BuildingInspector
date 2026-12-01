@@ -1611,8 +1611,13 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
                     if (component != null) {
                         componentName = component.getName();
                     }
-                    String type = d.getType() == null ? "" : d.getType().substring(d.getType().lastIndexOf("#") + 1);
-                    String imageDesc = componentName + d.getPosition() + type;
+                    String imageDesc;
+                    if (crack) {
+                        imageDesc = ReportGenerateTools.diseasePhotoCaption(d, componentName);
+                    } else {
+                        String type = d.getType() == null ? "" : d.getType().substring(d.getType().lastIndexOf("#") + 1);
+                        imageDesc = componentName + d.getPosition() + type;
+                    }
                     // Word 书签名上限 40 个字符且不能含「-」，完整 UUID 会被截断，REF 域随之失效。
                     String bookmark = "Figure_Chapter3_" + UUID.randomUUID().toString().substring(0, 8)
                             + "_" + chapterImageCounter.getAndIncrement();
