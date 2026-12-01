@@ -1831,8 +1831,8 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
                             cellR.setText(component != null ? component.getName() : "/");
                             break;
                         case 2:
-                            // 12.25 修改 ,额外处理裂缝类型
-                            cellR.setText(ReportGenerateTools.reportDiseaseTypeNameIfCrack(d) != null ? ReportGenerateTools.reportDiseaseTypeNameIfCrack(d) : "/");
+                            // 12.25 修改 ,额外处理裂缝类型；「其他」用录入的自定义名称
+                            cellR.setText(appearanceTableDefectType(d));
                             break;
                         case 3:
                             cellR.setText(d.getQuantity() > 0 ? String.valueOf(d.getQuantity()) : "/");
@@ -3365,6 +3365,20 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
             return position.substring(hash + 1).trim();
         }
         return "/".equals(position) ? "" : position;
+    }
+
+    /** 结构检测结果表的缺损类型。「其他」及其带标度的名称用 disease.type。 */
+    private String appearanceTableDefectType(Disease disease) {
+        if (disease != null && disease.getDiseaseType() != null
+                && disease.getDiseaseType().getName() != null
+                && disease.getDiseaseType().getName().startsWith("其他")) {
+            String custom = disease.getType();
+            if (custom != null && !custom.trim().isEmpty()) {
+                return custom.trim();
+            }
+        }
+        String catalog = disease == null ? null : ReportGenerateTools.reportDiseaseTypeNameIfCrack(disease);
+        return catalog != null && !catalog.isEmpty() ? catalog : "/";
     }
 
     private String keyConcernTypeLabel(Disease disease) {
