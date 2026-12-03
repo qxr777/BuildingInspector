@@ -3436,6 +3436,8 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
                         cause = getDiseaseCause(disease);
                     } catch (IllegalStateException e) {
                         log.warn("重点病害成因资料不完整，diseaseId={}: {}", disease.getId(), e.getMessage());
+                    } catch (RuntimeException e) {
+                        log.warn("重点病害成因分析请求失败，已跳过该条，diseaseId={}: {}", disease.getId(), e.getMessage());
                     }
                 }
                 content.append("成因分析：\n").append(isBlank(cause) ? "需补充成因分析" : cause).append("\n");

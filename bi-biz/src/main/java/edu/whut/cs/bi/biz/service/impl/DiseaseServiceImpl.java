@@ -41,6 +41,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import javax.annotation.Resource;
 import java.io.*;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -1306,19 +1307,26 @@ public class DiseaseServiceImpl implements IDiseaseService {
      */
     @Override
     public String getCauseAnalysis(CauseQuery causeQuery) {
-//        String host = "59.110.81.142";
-//        int port = 8081;
         String url = springAiRagEndpoint + "/api-ai/disease/cause";
-
         causeQuery.setObjectId(null);
-        try {
-            String response = WebClient.create().post().uri(url).contentType(MediaType.APPLICATION_JSON).body(BodyInserters.fromValue(causeQuery)) // 直接发送对象作为 JSON
-                    .retrieve().bodyToMono(String.class).block();
-
-            return response;
-        } catch (Exception e) {
-            throw new RuntimeException("请求失败: " + e.getMessage());
+        RuntimeException last = null;
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            try {
+                return WebClient.create().post().uri(url)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(BodyInserters.fromValue(causeQuery))
+                        .retrieve()
+                        .bodyToMono(String.class)
+                        .timeout(Duration.ofSeconds(90))
+                        .block();
+            } catch (Exception e) {
+                last = new RuntimeException("请求失败: " + e.getMessage(), e);
+                if (attempt == 1) {
+                    log.warn("成因分析请求失败，准备重试: {}", e.getMessage());
+                }
+            }
         }
+        throw last;
     }
 
     private void addComponent(Sheet sheet, Map<String, Building> buildingMap, Map<Long, BiObject> biObjectMap, Map<String, List<Component>> componentMap) {
