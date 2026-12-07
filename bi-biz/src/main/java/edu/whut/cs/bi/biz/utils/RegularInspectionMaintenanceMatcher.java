@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 定期检查养护建议字典，来源：定期检查记录表养护建议-新增部件.xlsx，Sheet1 B2:D61。
+ * 定期检查养护建议字典，来源：定期检查记录表养护建议-新增部件.xlsx，Sheet1 B2:D63。
  * 先匹配部件规则，再匹配 ALL 通用规则；病害名称精确匹配，兼容 Excel 中顿号并列的名称。
  */
 public final class RegularInspectionMaintenanceMatcher {

@@ -150,6 +150,11 @@
     "recommendation": "压力注胶法灌注环氧树脂处理"
   },
   {
+    "componentName": "桥墩、桥台、墩台基础、栏杆护栏",
+    "diseaseType": "涂层脱落",
+    "recommendation": "及时修补"
+  },
+  {
     "componentName": "桥墩、桥台",
     "diseaseType": "磨损",
     "recommendation": "采用混凝土修补找平，必要时增设钢筋网片并浇筑混凝土保护层"
@@ -253,6 +258,11 @@
     "componentName": "伸缩缝装置",
     "diseaseType": "失效",
     "recommendation": "加强观测，必要时更换伸缩缝"
+  },
+  {
+    "componentName": "伸缩缝装置",
+    "diseaseType": "堵塞",
+    "recommendation": "及时疏通"
   },
   {
     "componentName": "排水系统",
