@@ -18,8 +18,8 @@ import edu.whut.cs.bi.biz.service.AttachmentService;
 import edu.whut.cs.bi.biz.service.IDiseaseService;
 import edu.whut.cs.bi.biz.service.IFileMapService;
 import edu.whut.cs.bi.biz.service.ITaskService;
+import edu.whut.cs.bi.biz.service.impl.ReportServiceImpl;
 import edu.whut.cs.bi.biz.utils.DiseaseExcelMetrics;
-import edu.whut.cs.bi.biz.utils.NaturalStringComparator;
 import org.apache.poi.common.usermodel.HyperlinkType;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -809,7 +809,8 @@ public class TaskController extends BaseController {
 
     /**
      * 按结构树显示顺序排序。祖先链从桥根排到病害节点：上部结构在下部结构前，
-     * 同一部位里上部承重构件在上部一般构件前。同一节点下再按构件名称，最后用病害 id 保持稳定。
+     * 同一部位里上部承重构件在上部一般构件前。同一节点下再按构件编号，规则与外观检测表相同：
+     * 不带撇号的数字在前，带撇号的在后。最后用病害 id 保持稳定。
      */
     private int compareDiseaseByStructureOrder(Disease left, Disease right, Map<Long, BiObject> objectMap) {
         int pathCompared = compareOrderPath(structureOrderPath(left, objectMap), structureOrderPath(right, objectMap));
@@ -817,9 +818,9 @@ public class TaskController extends BaseController {
             return pathCompared;
         }
 
-        int nameCompared = NaturalStringComparator.compare(getDiseaseLocation(left), getDiseaseLocation(right));
-        if (nameCompared != 0) {
-            return nameCompared;
+        int codeCompared = ReportServiceImpl.compareCodes(diseaseComponentCode(left), diseaseComponentCode(right));
+        if (codeCompared != 0) {
+            return codeCompared;
         }
         long leftId = left == null || left.getId() == null ? Long.MAX_VALUE : left.getId();
         long rightId = right == null || right.getId() == null ? Long.MAX_VALUE : right.getId();
@@ -919,14 +920,21 @@ public class TaskController extends BaseController {
         return objectMap;
     }
 
-    /**
-     * 获取批量导出 Excel 中“缺损位置”列的实际显示值。
-     */
-    private String getDiseaseLocation(Disease disease) {
+    /** 清单行序用构件编号。没有编号时取名称里 # 前面的一段，和报告的 compareCodes 对齐。 */
+    private String diseaseComponentCode(Disease disease) {
         if (disease == null || disease.getComponent() == null) {
-            return null;
+            return "";
         }
-        return disease.getComponent().getName();
+        String code = disease.getComponent().getCode();
+        if (code != null && !code.trim().isEmpty()) {
+            return code.trim();
+        }
+        String name = disease.getComponent().getName();
+        if (name == null) {
+            return "";
+        }
+        int hash = name.indexOf('#');
+        return (hash >= 0 ? name.substring(0, hash) : name).trim();
     }
 
     private String projectBuildingKey(Long projectId, Long buildingId) {

@@ -14,6 +14,7 @@ import edu.whut.cs.bi.biz.service.IBiEvaluationService;
 import edu.whut.cs.bi.biz.service.IBiObjectService;
 import edu.whut.cs.bi.biz.service.IConditionService;
 import edu.whut.cs.bi.biz.service.IScoreService;
+import edu.whut.cs.bi.biz.service.impl.ReportServiceImpl;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
@@ -154,6 +155,17 @@ public class BiEvaluationController extends BaseController {
         Score score = new Score();
         score.setConditionId(conditionId);
         List<Score> list = scoreService.selectScoreList(score);
+        if (list != null) {
+            list.sort((left, right) -> ReportServiceImpl.compareCodes(
+                    scoreComponentCode(left), scoreComponentCode(right)));
+        }
         return getDataTable(list);
+    }
+
+    private String scoreComponentCode(Score score) {
+        if (score == null || score.getComponent() == null || score.getComponent().getCode() == null) {
+            return "";
+        }
+        return score.getComponent().getCode();
     }
 }
