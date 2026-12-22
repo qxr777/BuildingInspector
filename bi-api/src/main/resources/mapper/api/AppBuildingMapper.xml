@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="edu.whut.cs.bi.api.mapper.AppBuildingMapper">
+    <select id="selectUsedLines" resultType="string">
+        select distinct trim(line) from bi_building
+        where del_flag = '0' and status = '0' and trim(line) != ''
+    </select>
+
+    <!-- 先按线路筛选，再沿构件根节点向上补齐组合桥。UNION 去重，避免父子同时命中时重复。 -->
+    <select id="selectByLine" resultMap="edu.whut.cs.bi.biz.mapper.BuildingMapper.BuildingWithParentResult">
+        with recursive matched as (
+            select b.id, b.root_object_id
+            from bi_building b
+            left join sys_dict_data d on d.dict_type = 'bi_buildeing_line'
+                <!-- 业务表和若依字典可能分别使用 utf8mb4_0900_ai_ci 与 utf8mb4_general_ci。 -->
+                and d.status = '0' and convert(d.dict_value using utf8mb4) collate utf8mb4_general_ci = b.line
+            where b.del_flag = '0' and
+            <choose>
+                <when test="exact">(b.line = #{line} or d.dict_label = #{line})</when>
+                <otherwise>(locate(#{line}, b.line) > 0 or locate(#{line}, d.dict_label) > 0)</otherwise>
+            </choose>
+            union distinct
+            select p.id, p.root_object_id from matched m
+            join bi_object o on o.id = m.root_object_id and o.del_flag = '0'
+            join bi_building p on p.root_object_id = o.parent_id and p.is_leaf = '0' and p.del_flag = '0'
+        )
+        select b.id, b.name, b.line, b.is_leaf, p.id as parent_id
+        from matched m join bi_building b on b.id = m.id
+        left join bi_object o on o.id = b.root_object_id and o.del_flag = '0'
+        left join bi_building p on p.root_object_id = o.parent_id and p.is_leaf = '0' and p.del_flag = '0'
+        order by b.name, b.id
+    </select>
+
+    <select id="findDuplicate" resultType="long">
+        select id from bi_building where del_flag = '0' and line = #{line} and name = #{name}
+        limit 1 for update
+    </select>
+
+    <select id="lockBuilding" resultMap="edu.whut.cs.bi.biz.mapper.BuildingMapper.BuildingResult">
+        select id, name, line, is_leaf, root_property_id, root_object_id
+        from bi_building where id = #{id} and del_flag = '0' for update
+    </select>
+
+    <!-- 有效空根返回 0，根不存在或已删除时无结果。删除中间子桥后仍按最大序号追加。 -->
+    <select id="maxChildOrder" resultType="int">
+        select coalesce(max(c.order_num), 0)
+        from bi_object p
+        left join bi_object c on c.parent_id = p.id and c.del_flag = '0'
+        where p.id = #{rootId} and p.del_flag = '0'
+        group by p.id
+    </select>
+
+    <!-- 不使用按当前用户、项目或分页过滤的任务列表。 -->
+    <select id="findActiveTask" resultType="long">
+        select id from bi_task where del_flag = '0' and building_id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        limit 1 for update
+    </select>
+
+    <!-- 使用 parent_id 索引逐层定位，不对全表 ancestors 做 FIND_IN_SET。 -->
+    <update id="deleteObjectTree">
+        with recursive subtree as (
+            select id from bi_object where id = #{rootId}
+            union distinct
+            select o.id from bi_object o join subtree s on o.parent_id = s.id
+        )
+        update bi_object o join subtree s on o.id = s.id
+        set o.del_flag = '1', o.update_time = now(), o.update_by = #{user}
+        where o.del_flag = '0'
+    </update>
+
+    <insert id="insertCardFields">
+        insert into bi_property (name, value, parent_id, ancestors, order_num, create_by, create_time) values
+        <foreach collection="fields" item="field" separator=",">
+            (#{field.name}, #{field.value}, #{field.parentId}, #{field.ancestors},
+             #{field.orderNum}, #{field.createBy}, now())
+        </foreach>
+    </insert>
+
+    <!-- 通用属性编辑会跳过空字符串，App 需要能主动清空属性。 -->
+    <update id="updateCardValues">
+        update bi_property set value = case id
+        <foreach collection="fields" item="field">
+            when #{field.id} then #{field.value}
+        </foreach>
+        end, update_by = #{user}, update_time = now()
+        where id in
+        <foreach collection="fields" item="field" open="(" separator="," close=")">#{field.id}</foreach>
+    </update>
+</mapper>
