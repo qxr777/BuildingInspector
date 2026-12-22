@@ -16,7 +16,7 @@
 
 ## 2. 怎么提交
 
-调用 **`POST /api/building/{bid}/children`**。用当前组合桥节点的 `id` 替换 `{bid}`。已有组合桥无需再调用 `POST /api/building`。
+调用 **`POST /api/v2/building/{bid}/children`**。用当前组合桥节点的 `id` 替换 `{bid}`。已有组合桥无需再调用 `POST /api/v2/building`。
 
 例如，按线路查询时，西河桥的 ID 是 `1004`，目前还没有子桥。
 
@@ -27,7 +27,7 @@
 用户填写左幅、右幅后，发送以下请求。请求头中的 token 直接使用登录返回值，不加 `Bearer ` 前缀。
 
 ```http
-POST /api/building/1004/children
+POST /api/v2/building/1004/children
 Authorization: <token>
 Content-Type: application/json
 
@@ -54,7 +54,7 @@ Content-Type: application/json
 }
 ```
 
-之后若再加一座匝道，继续调用 `POST /api/building/1004/children`，请求体只填匝道名称。
+之后若再加一座匝道，继续调用 `POST /api/v2/building/1004/children`，请求体只填匝道名称。
 
 ```json
 {"children":[{"name":"西河桥匝道"}]}
@@ -72,7 +72,7 @@ Content-Type: application/json
 | HTTP 401 | 按现有登录失效流程处理 |
 | 请求超时、断网或成功后刷新失败 | 先回查子桥列表，确认是否已写入，避免自动重复提交 |
 
-上例刷新用 `GET /api/building/listByLine?line=G234&exact=true`，找到 `id=1004` 的节点，使用它的完整 `children`。如果选择本地更新，按子桥 ID 去重合并。**不要直接用追加响应的 `data` 覆盖原列表**，否则再次追加时原有子桥会从页面消失。
+上例刷新用 `GET /api/v2/building/listByLine?line=G234&exact=true`，找到 `id=1004` 的节点，使用它的完整 `children`。如果选择本地更新，按子桥 ID 去重合并。**不要直接用追加响应的 `data` 覆盖原列表**，否则再次追加时原有子桥会从页面消失。
 
 同一线路下已存在同名桥梁时，返回 `{"code":500,"msg":"该片区线路桥梁已存在"}`。例如同时提交已存在的左幅和新匝道，两项都不会写入。修改后只提交仍需新增的名称。
 

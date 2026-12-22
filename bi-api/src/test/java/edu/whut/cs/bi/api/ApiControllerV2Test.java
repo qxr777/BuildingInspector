@@ -4,19 +4,23 @@ import com.ruoyi.common.core.domain.entity.SysDictData;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.framework.jwt.filter.JwtFilter;
 import com.ruoyi.system.mapper.SysDictDataMapper;
+import edu.whut.cs.bi.api.controller.ApiController;
 import edu.whut.cs.bi.api.controller.ApiControllerV2;
 import edu.whut.cs.bi.api.mapper.AppBuildingMapper;
 import edu.whut.cs.bi.api.service.AppBridgeCardService;
 import edu.whut.cs.bi.api.service.AppBuildingService;
 import edu.whut.cs.bi.api.service.AppCardPhotoService;
 import edu.whut.cs.bi.biz.config.MinioConfig;
+import edu.whut.cs.bi.biz.controller.FileMapController;
 import edu.whut.cs.bi.biz.domain.*;
 import edu.whut.cs.bi.biz.mapper.AttachmentMapper;
 import edu.whut.cs.bi.biz.mapper.BuildingMapper;
 import edu.whut.cs.bi.biz.mapper.PropertyMapper;
 import edu.whut.cs.bi.biz.service.AttachmentService;
 import edu.whut.cs.bi.biz.service.IBiObjectService;
+import edu.whut.cs.bi.biz.service.IBuildingService;
 import edu.whut.cs.bi.biz.service.IFileMapService;
+import edu.whut.cs.bi.biz.service.IPropertyService;
 import org.apache.shiro.subject.Subject;
 import org.apache.shiro.util.ThreadContext;
 import org.junit.jupiter.api.AfterEach;
@@ -26,6 +30,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -39,7 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class ApiControllerV2Test {
-    private static final String API = "/api/building";
+    private static final String API = "/api/v2/building";
     private final AppBuildingMapper app = mock(AppBuildingMapper.class);
     private final BuildingMapper buildings = mock(BuildingMapper.class);
     private final IBiObjectService objects = mock(IBiObjectService.class);
@@ -51,6 +56,7 @@ class ApiControllerV2Test {
     private final List<BiObject> roots = new ArrayList<>();
     private final List<Property> card = new ArrayList<>();
     private final List<Attachment> photos = new ArrayList<>();
+    private ApiControllerV2 controller;
     private MockMvc mvc;
 
     @BeforeEach
@@ -106,7 +112,8 @@ class ApiControllerV2Test {
                 mock(ApplicationEventPublisher.class));
         AppBridgeCardService cards = new AppBridgeCardService(app, buildings, properties, photoService);
         AppBuildingService service = new AppBuildingService(app, buildings, dict, objects, cards);
-        mvc = MockMvcBuilders.standaloneSetup(new ApiControllerV2(service, cards)).build();
+        controller = new ApiControllerV2(service, cards);
+        mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
     @AfterEach
@@ -136,6 +143,36 @@ class ApiControllerV2Test {
                 .andExpect(jsonPath("$.data.isLeaf").value("0"))
                 .andExpect(jsonPath("$.data.children[0].name").value("右幅"))
                 .andExpect(jsonPath("$.data.children[1].isLeaf").value("1"));
+    }
+
+    @Test
+    void legacyAndV2CardRoutesCoexistWithoutSharingChildCardRules() throws Exception {
+        createGroup();
+        Building child = find(2L);
+        child.setRootPropertyId(999L);
+        Property legacyCard = new Property();
+        legacyCard.setName("历史子桥卡片");
+        ApiController legacy = new ApiController();
+        IBuildingService legacyBuildings = mock(IBuildingService.class);
+        IPropertyService legacyProperties = mock(IPropertyService.class);
+        when(legacyBuildings.selectBuildingById(2L)).thenReturn(child);
+        when(legacyProperties.selectPropertyTree(999L)).thenReturn(legacyCard);
+        ReflectionTestUtils.setField(legacy, "buildingService", legacyBuildings);
+        ReflectionTestUtils.setField(legacy, "propertyService", legacyProperties);
+        ReflectionTestUtils.setField(legacy, "fileMapController", mock(FileMapController.class));
+        MockMvc both = MockMvcBuilders.standaloneSetup(legacy, controller).build();
+
+        both.perform(get("/api/building/2/property"))
+                .andExpect(handler().handlerType(ApiController.class))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.property.name").value("历史子桥卡片"));
+        both.perform(get("/api/v2/building/2/property"))
+                .andExpect(handler().handlerType(ApiControllerV2.class))
+                .andExpect(jsonPath("$.code").value(500))
+                .andExpect(jsonPath("$.msg").value("请使用组合桥 ID 读写桥梁卡片"));
+        both.perform(post("/api/building/2/property").contentType(APPLICATION_JSON).content("[]"))
+                .andExpect(status().isMethodNotAllowed());
+        both.perform(post("/api/building/1/children")).andExpect(status().isNotFound());
     }
 
     @Test

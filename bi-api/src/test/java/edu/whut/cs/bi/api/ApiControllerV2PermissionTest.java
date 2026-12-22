@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class ApiControllerV2PermissionTest {
-    private static final String API = "/api/building";
+    private static final String API = "/api/v2/building";
     private static final String LIST = "biz:building:list";
     private static final String ADD = "biz:building:add";
     private static final String REMOVE = "biz:building:remove";

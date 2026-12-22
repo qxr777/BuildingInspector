@@ -23,6 +23,7 @@ import edu.whut.cs.bi.api.task.UserPackageTask;
 import edu.whut.cs.bi.api.util.OssBridgeUploadUtil;
 import edu.whut.cs.bi.api.vo.DiseasesOfYearVo;
 import edu.whut.cs.bi.api.vo.ProjectsOfUserVo;
+import edu.whut.cs.bi.api.vo.PropertyTreeVo;
 import edu.whut.cs.bi.api.vo.TasksOfProjectVo;
 import edu.whut.cs.bi.biz.config.MinioConfig;
 import edu.whut.cs.bi.biz.controller.FileMapController;
@@ -180,6 +181,37 @@ public class ApiController {
     @RequiresRoles("admin")
     public AjaxResult rolelist() {
         return AjaxResult.success("role list success");
+    }
+
+    /**
+     * 通过Building ID 获取对应桥梁 property
+     */
+    @GetMapping("/building/{bid}/property")
+    @RequiresPermissions("biz:building:view")
+    @ResponseBody
+    public AjaxResult getProperty(@PathVariable("bid") Long buildingId) {
+        if (buildingId == null) {
+            return AjaxResult.error("参数错误");
+        }
+        Building building = buildingService.selectBuildingById(buildingId);
+        List<FileMap> imageMaps = fileMapController.getImageMaps(buildingId, "newfront", "newside");
+        Map<String, List<String>> collect = imageMaps.stream().collect(Collectors.groupingBy(
+                image -> image.getOldName().split("_")[1],
+                Collectors.mapping(FileMap::getNewName, Collectors.toList())
+        ));
+
+        Property property;
+        try {
+            property = propertyService.selectPropertyTree(building.getRootPropertyId());
+        } catch (ServiceException e) {
+            return AjaxResult.error(e.getMessage());
+        }
+
+        // 封装返回结果
+        PropertyTreeVo propertyTreeVo = new PropertyTreeVo();
+        propertyTreeVo.setProperty(property);
+        propertyTreeVo.setImages(collect);
+        return AjaxResult.success("查询成功", propertyTreeVo);
     }
 
     /**

@@ -18,7 +18,7 @@ import java.util.List;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/building")
+@RequestMapping("/api/v2/building")
 public class ApiControllerV2 {
     private final AppBuildingService buildings;
     private final AppBridgeCardService cards;

@@ -47,7 +47,11 @@
 
 ### 请求和错误处理
 
-所有下列路径均为完整路径，直接拼接服务地址。V2 沿用 `/api/building`，不加 `/v2`。登录沿用 `POST /jwt/login`，表单参数为 `username`、`password`。从响应顶层取 `token`，之后每次请求带以下请求头，直接放 token，不加 `Bearer ` 前缀。
+所有下列路径均为完整路径，直接拼接服务地址。本次 10 个接口统一使用 **`/api/v2/building`**，路径中的 `v2` 为小写。请只给本次桥梁管理功能添加版本号，其他 App 请求的路径保持原样。
+
+旧版卡片查询 `GET /api/building/{bid}/property` 保留原有行为。新版卡片页调用 `GET /api/v2/building/{bid}/property`，只传组合桥 ID。新版请求失败时不要自动回退到旧版接口。
+
+登录沿用 `POST /jwt/login`，表单参数为 `username`、`password`。从响应顶层取 `token`，之后每次请求带以下请求头，直接放 token，不加 `Bearer ` 前缀。
 
 ```http
 Authorization: <token>
@@ -76,7 +80,7 @@ Accept: application/json
 <a id="api-1"></a>
 ### ① 查询线路
 
-`GET /api/building/lines`　权限 `biz:building:list`
+`GET /api/v2/building/lines`　权限 `biz:building:list`
 
 **什么时候调用**
 
@@ -87,7 +91,7 @@ Accept: application/json
 无路径参数、查询参数和请求体。
 
 ```http
-GET /api/building/lines
+GET /api/v2/building/lines
 ```
 
 **返回什么**
@@ -114,7 +118,7 @@ GET /api/building/lines
 <a id="api-2"></a>
 ### ② 按线路查桥
 
-`GET /api/building/listByLine`　权限 `biz:building:list`
+`GET /api/v2/building/listByLine`　权限 `biz:building:list`
 
 **什么时候调用**
 
@@ -128,8 +132,8 @@ GET /api/building/lines
 | `exact` | Boolean | 否 | 默认 `false`，线路值或名称包含输入的关键词即可。点选线路时传 `true`，完整匹配线路值或名称 |
 
 ```http
-GET /api/building/listByLine?line=234&exact=false
-GET /api/building/listByLine?line=G234&exact=true
+GET /api/v2/building/listByLine?line=234&exact=false
+GET /api/v2/building/listByLine?line=G234&exact=true
 ```
 
 **返回什么**
@@ -169,7 +173,7 @@ GET /api/building/listByLine?line=G234&exact=true
 <a id="api-3"></a>
 ### ③ 新增组合桥
 
-`POST /api/building`　权限 `biz:building:add`
+`POST /api/v2/building`　权限 `biz:building:add`
 
 **什么时候调用**
 
@@ -222,7 +226,7 @@ GET /api/building/listByLine?line=G234&exact=true
 <a id="api-10"></a>
 ### ⑩ 给已有组合桥追加子桥
 
-`POST /api/building/{bid}/children`　权限 `biz:building:add`
+`POST /api/v2/building/{bid}/children`　权限 `biz:building:add`
 
 **什么时候调用**
 
@@ -233,7 +237,7 @@ GET /api/building/listByLine?line=G234&exact=true
 路径 `bid` 必填，取原组合桥 ID。JSON 请求体为对象，只有一个必填字段 `children`（非空数组），每项为只含 `name`（非空字符串）的对象。名称去掉首尾空白后不能与父桥、本次其他子桥或同线路已有桥梁重名。不要回传旧子桥、父桥名称、线路、任何 ID 或计数字段。
 
 ```http
-POST /api/building/1004/children
+POST /api/v2/building/1004/children
 Content-Type: application/json
 
 {"children":[{"name":"西河桥左幅"},{"name":"西河桥右幅"}]}
@@ -272,7 +276,7 @@ Content-Type: application/json
 <a id="api-5"></a>
 ### ⑤ 查询卡片
 
-`GET /api/building/{bid}/property`　权限 `biz:building:view`
+`GET /api/v2/building/{bid}/property`　权限 `biz:building:view`
 
 **什么时候调用**
 
@@ -283,7 +287,7 @@ Content-Type: application/json
 路径 `bid` 必填，取组合桥 ID。无查询参数和请求体。即使从「西河桥左幅」跳转到所属组合桥卡片，也要传 `1004`。
 
 ```http
-GET /api/building/1004/property
+GET /api/v2/building/1004/property
 ```
 
 **返回什么**
@@ -329,7 +333,7 @@ GET /api/building/1004/property
 <a id="api-6"></a>
 ### ⑥ 提交卡片
 
-`POST /api/building/{bid}/property`　权限 `biz:property:edit`
+`POST /api/v2/building/{bid}/property`　权限 `biz:property:edit`
 
 **什么时候调用**
 
@@ -340,7 +344,7 @@ GET /api/building/1004/property
 路径 `bid` 必填，取组合桥 ID。请求体顶层直接传 JSON 数组。每项传当前卡片的属性 `id`（Long）和当前 `value`（String）。下面沿用 ⑤ 节选的三个字段，用户只修改了「桥位桩号」。
 
 ```http
-POST /api/building/1004/property
+POST /api/v2/building/1004/property
 Content-Type: application/json
 
 [
@@ -396,7 +400,7 @@ Content-Type: application/json
 <a id="api-7"></a>
 ### ⑦ 查询照片
 
-`GET /api/building/{bid}/cardPhoto`　权限 `biz:building:view`
+`GET /api/v2/building/{bid}/cardPhoto`　权限 `biz:building:view`
 
 **什么时候调用**
 
@@ -407,7 +411,7 @@ Content-Type: application/json
 路径 `bid` 必填，取正在查看照片的桥梁 ID。一次返回四个位置，无查询参数和请求体。
 
 ```http
-GET /api/building/1005/cardPhoto
+GET /api/v2/building/1005/cardPhoto
 ```
 
 **返回什么**
@@ -434,7 +438,7 @@ GET /api/building/1005/cardPhoto
 <a id="api-8"></a>
 ### ⑧ 上传或替换照片
 
-`POST /api/building/{bid}/cardPhoto`　权限 `biz:property:edit`
+`POST /api/v2/building/{bid}/cardPhoto`　权限 `biz:property:edit`
 
 **什么时候调用**
 
@@ -452,7 +456,7 @@ GET /api/building/1005/cardPhoto
 文件名支持 `.jpg`、`.jpeg`、`.png`、`.gif`、`.webp`，后缀不区分大小写。若相册选出 HEIC，先转成支持的格式再上传。让网络库生成 `multipart/form-data` 的 boundary。下面用 `BASE_URL` 表示服务地址，`TOKEN` 表示登录返回的原始 token。
 
 ```bash
-curl -X POST "$BASE_URL/api/building/1005/cardPhoto?kind=front&index=1" \
+curl -X POST "$BASE_URL/api/v2/building/1005/cardPhoto?kind=front&index=1" \
   -H "Authorization: $TOKEN" \
   -F "file=@right.png"
 ```
@@ -472,7 +476,7 @@ curl -X POST "$BASE_URL/api/building/1005/cardPhoto?kind=front&index=1" \
 <a id="api-9"></a>
 ### ⑨ 删除指定照片
 
-`POST /api/building/{bid}/cardPhoto/delete`　权限 `biz:property:edit`
+`POST /api/v2/building/{bid}/cardPhoto/delete`　权限 `biz:property:edit`
 
 **什么时候调用**
 
@@ -483,7 +487,7 @@ curl -X POST "$BASE_URL/api/building/1005/cardPhoto?kind=front&index=1" \
 路径 `bid` 必填，传照片所属桥梁 ID。查询参数 `kind` 必填，取 `front` 或 `side`。`index` 可选，默认 `0`，建议明确传 `0` 或 `1`。无请求体，无需传文件、图片 URL 或附件 ID。
 
 ```http
-POST /api/building/1005/cardPhoto/delete?kind=front&index=1
+POST /api/v2/building/1005/cardPhoto/delete?kind=front&index=1
 ```
 
 **返回什么**
@@ -514,7 +518,7 @@ POST /api/building/1005/cardPhoto/delete?kind=front&index=1
 <a id="api-4"></a>
 ### ④ 删除桥梁
 
-`POST /api/building/{bid}/delete`　权限 `biz:building:remove`
+`POST /api/v2/building/{bid}/delete`　权限 `biz:building:remove`
 
 **什么时候调用**
 
@@ -532,13 +536,13 @@ POST /api/building/1005/cardPhoto/delete?kind=front&index=1
 **仅删除左幅子桥**
 
 ```http
-POST /api/building/1005/delete
+POST /api/v2/building/1005/delete
 ```
 
 **删除组合桥及其所有子桥**
 
 ```http
-POST /api/building/1004/delete
+POST /api/v2/building/1004/delete
 ```
 
 **返回什么**
@@ -560,7 +564,7 @@ POST /api/building/1004/delete
 1. 成功后关闭已删除桥梁的详情页，清除对应选中状态，用 ② 刷新当前线路。删除该线路最后一座桥时，再用 ① 刷新线路选择器。
 2. 删除最后一座子桥后，组合桥仍保留。显示空组合桥，按当前用户权限决定是否显示「追加子桥」和「桥梁卡片」。
 3. 任务阻止删除或提示 `删除桥梁失败` 时展示 `msg`，保留原列表，不要改成逐座删除。重复删除已删除的桥会返回 `未找到该桥梁`，此时刷新 ②。
-4. 未选中桥梁时禁用删除按钮。缺少 ID 调用 `POST /api/building/delete` 会提示 `请选择要删除的桥梁`。
+4. 未选中桥梁时禁用删除按钮。缺少 ID 调用 `POST /api/v2/building/delete` 会提示 `请选择要删除的桥梁`。
 
 ## 六、App 联调验收清单
 
