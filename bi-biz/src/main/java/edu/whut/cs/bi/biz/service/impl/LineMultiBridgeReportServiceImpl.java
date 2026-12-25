@@ -1248,9 +1248,7 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
             List<Disease> subBridgeDiseases = diseaseMapper.selectDiseaseList(queryParam);
             hydrateDiseaseDetails(subBridgeDiseases);
 
-            Set<Long> imageDiseaseIds = appearanceImageSelection == null
-                    ? null
-                    : appearanceImageSelection.getOrDefault(task.getId(), Set.of());
+            Set<Long> selectedImageIds = appearanceImageSelection.getOrDefault(task.getId(), Set.of());
             List<BiObject> appearanceRoots = resolveComponentTableRoots(rootBiObject, allObjects);
             for (BiObject appearanceRoot : appearanceRoots) {
                 Map<Long, List<Disease>> bridgeDiseaseMap = new LinkedHashMap<>();
@@ -1269,12 +1267,12 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
                     for (BiObject structure : structures) {
                         writeBiObjectTreeToWord(document, structure, allObjects, bridgeDiseaseMap,
                                 "3.2", 2, chapter3ImageCounter, chapter3TableCounter, cursor, 3,
-                                safeText(building.getName()), imageDiseaseIds);
+                                safeText(building.getName()), selectedImageIds);
                     }
                 } else {
                     writeBiObjectTreeToWord(document, appearanceRoot, allObjects, bridgeDiseaseMap,
                             "3.2", 1, chapter3ImageCounter, chapter3TableCounter, cursor, 4,
-                            safeText(building.getName()), imageDiseaseIds);
+                            safeText(building.getName()), selectedImageIds);
                 }
             }
         }
@@ -1521,7 +1519,7 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
                                          Map<Long, List<Disease>> diseaseMap, String prefix, int level,
                                          AtomicInteger chapterImageCounter, AtomicInteger chapter3TableCounter,
                                          XmlCursor cursor, int baseHeadingLevel, String bridgeName,
-                                         Set<Long> imageDiseaseIds) throws Exception {
+                                         Set<Long> selectedImageIds) throws Exception {
         if (level > 3) {
             return; // 不再写标题，也不再递归写标题
         }
@@ -1590,7 +1588,8 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
 
         for (Disease d : nodeDiseases) {
             List<String> imageBookmarks = new ArrayList<>();
-            List<Map<String, Object>> images = ReportGenerateTools.getDiseaseImage(d.getId());
+            List<Map<String, Object>> images = selectedImageIds.isEmpty()
+                    ? List.of() : ReportGenerateTools.getDiseaseImage(d.getId());
             boolean crack = isCrackDisease(d);
             int emitted = 0;
             if (images != null) {
@@ -1599,10 +1598,7 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
                         continue;
                     }
                     Long attachmentId = longValue(img.get("id"));
-                    boolean selected = imageDiseaseIds == null
-                            ? emitted == 0
-                            : attachmentId != null && imageDiseaseIds.contains(attachmentId);
-                    if (!selected || (crack && emitted >= 1)) {
+                    if (attachmentId == null || !selectedImageIds.contains(attachmentId) || (crack && emitted >= 1)) {
                         continue;
                     }
                     emitted++;
@@ -1882,7 +1878,7 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
             }
 
             // 在表格下方插入病害图片
-            if (!nodeDiseases.isEmpty()) {
+            if (!selectedImageIds.isEmpty()) {
                 insertDiseaseImagesWithStreaming(document, nodeDiseases, diseaseImageRefs, cursor);
             }
         } else if (level == 3) {
@@ -1924,7 +1920,7 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
 
         int idx = 1;
         for (BiObject child : children) {
-            writeBiObjectTreeToWord(document, child, allNodes, diseaseMap, prefix + "." + idx, level + 1, chapterImageCounter, chapter3TableCounter, cursor, baseHeadingLevel, bridgeName, imageDiseaseIds);
+            writeBiObjectTreeToWord(document, child, allNodes, diseaseMap, prefix + "." + idx, level + 1, chapterImageCounter, chapter3TableCounter, cursor, baseHeadingLevel, bridgeName, selectedImageIds);
             idx++;
         }
     }
@@ -3153,12 +3149,12 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
     private Map<Long, Set<Long>> parseAppearanceImageSelection(Map<String, ReportData> dataMap) {
         ReportData data = findReportDataByKeyPart(dataMap, APPEARANCE_IMAGE_SELECTION_KEY);
         if (data == null || data.getValue() == null || data.getValue().isBlank()) {
-            return null;
+            return Map.of();
         }
         try {
             JsonNode root = new ObjectMapper().readTree(data.getValue());
             if (root == null || !root.isObject() || root.path("version").asInt() != 3 || !root.path("tasks").isObject()) {
-                return null;
+                return Map.of();
             }
             Map<Long, Set<Long>> result = new LinkedHashMap<>();
             var tasks = root.get("tasks").fields();
@@ -3175,8 +3171,8 @@ public class LineMultiBridgeReportServiceImpl implements ILineMultiBridgeReportS
             }
             return result;
         } catch (Exception e) {
-            log.warn("解析外观检测图片选择失败，按默认规则生成照片: {}", e.getMessage());
-            return null;
+            log.warn("解析外观检测图片选择失败，跳过病害照片: {}", e.getMessage());
+            return Map.of();
         }
     }
 

@@ -626,14 +626,14 @@
                                         <h4 class="panel-title">病害图片</h4>
                                     </div>
                                     <div class="panel-body">
-                                        <p class="text-muted">同一条病害放一行。这条病害拍了几张，照片就并排在这一行里。点击照片打勾，勾中的才写入报告。打开时只默认勾选每个裂缝病害的第一张。保存后只生成勾中的图片，裂缝每个病害最多一张。</p>
+                                        <p class="text-muted">所有照片默认不勾选。点击照片进行选择，确认并保存后，只有勾选的照片才会写入报告。每条裂缝病害最多选一张。</p>
                                         <div class="form-group">
                                             <label class="control-label">选择生成照片的病害：</label>
                                             <div class="row">
                                                 <div class="col-md-10">
                                                     <input type="text" class="form-control" readonly
                                                            id="appearance-images-display"
-                                                           placeholder="未保存时，每个病害生成一张照片"
+                                                           placeholder="未选择图片，报告中不生成病害照片"
                                                            onclick="showDiseaseSelector('appearance-images')">
                                                 </div>
                                                 <div class="col-md-2">
@@ -2879,7 +2879,7 @@
     }
 
     function diseaseSelectorEmptyHint(selectorType) {
-        if (selectorType === 'appearance-images') return '未保存时，每个病害生成一张照片';
+        if (selectorType === 'appearance-images') return '未选择图片，报告中不生成病害照片';
         return selectorType === 'cause-analysis'
             ? '未选择时自动列入3类及以上（成因分析）'
             : '未选择时自动列入3类及以上（汇总表）';
@@ -3002,15 +3002,11 @@
             html += '<div class="appearance-selected-summary" data-task-id="' + taskAttr + '">'
                 + '<div class="text-muted">还没有勾选照片</div></div>';
         }
-        var seenCrack = {};
         function appearancePhotoRow(disease) {
             var photos = '';
             (disease.images || []).forEach(function (image) {
                 var imageId = String(image.id || '');
-                var checked = selectedImages
-                    ? !!selectedImages[imageId]
-                    : (disease.crack && !seenCrack[disease.diseaseId]);
-                if (disease.crack) seenCrack[disease.diseaseId] = true;
+                var checked = selectedImages && selectedImages[imageId];
                 photos += '<label class="appearance-photo">'
                     + '<input type="checkbox" class="disease-checkbox" data-image-id="' + diseaseHtml(imageId)
                     + '" data-disease-id="' + diseaseHtml(disease.diseaseId)
