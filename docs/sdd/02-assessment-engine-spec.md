@@ -1,6 +1,8 @@
 # 02 5230 评定引擎规格
 
-- 文档版本：v1.0 ｜ 最后更新：2026-10-30 ｜ 基线 commit：`843c0626`
+- 文档版本：v1.1 ｜ 最后更新：2026-11-04 ｜ 基线 commit：`843c0626`
+- v1.1 变更：REQ-EVAL-102 来源锚点由 STD:3.2.3 修正为 STD:3.2.2-2/3 + DEC；REQ-EVAL-503 补充
+  3.4.5 条文说明差异注；单项控制指标十六项名称经与正式稿 3.4.5 逐字核对后对齐（SingleIndicator）。
 - 代码根包：`bi-biz/src/main/java/edu/whut/cs/bi/biz/service/std/evaluation/`（下文锚点省略该前缀）
 - 权威目录：`bi-biz/src/main/resources/std/5230-2026/`（下文记为 `std/5230-2026/`）
 
@@ -119,10 +121,12 @@
   `Assess5230CalculateService#loadStructuralScales` :471、:475、:480-481、:487-492
 - 测试锚点：ComponentEvaluatorTest `esdiTakesMaxStructuralScaleCappedAt3`；Assess5230CalculationE2ETest
 
-#### REQ-EVAL-102 ESDI 人工覆盖优先（3.2.3）
-- ACTIVE ｜ P0 ｜ 来源：STD:3.2.3 ｜ 事件式
+#### REQ-EVAL-102 ESDI 人工覆盖优先
+- ACTIVE ｜ P0 ｜ 来源：STD:3.2.2-2/3 + DEC ｜ 事件式
 - 需求陈述：当 bi_assess_manual_input.esdi_override 非空时，系统应以其值（0–3）覆盖自动 max，
   并将 esdi_source 留痕为 MANUAL；否则 AUTO。
+- 来源注：ESDI 按正式稿 3.2.2 第 2/3 款依第 5～12 章查表判定；正式稿 3.2.3 为功能状况（EFI）
+  条款，不含 ESDI 人工覆盖规则，override 机制为工程决策（DEC）。原 v1.0 误标 STD:3.2.3，v1.1 修正。
 - 验收准则：同构件病害 max=1、override=3 时 ESDI=3/MANUAL；无 override 时 ESDI=1/AUTO。
 - 代码锚点：`ComponentEvaluator.java:60-68`
 - 测试锚点：ComponentEvaluatorTest `manualEsdiOverrideBeatsDiseaseMax`
@@ -319,6 +323,9 @@
   逗号拼接（如 "3,7"）存入 single_control_hits；未命中时 hits 为 null、全桥取分层结果。
 - 验收准则：E2E-5230-003：在 70.0/3 链上命中指标 7 → BCL=5、BCI=40.0、layeredBcl=3、
   layeredBci=70.0、hits="7"。
+- 来源注：正式稿 3.4.5 正文仅要求"全桥技术状况等级应评定为 5 类"；其条文说明提及"将桥跨及
+  桥梁技术状况等级评定为 5 类"。本实现按正文只覆盖全桥，桥跨结果保留分层原值——若验收按
+  条文说明要求桥跨同步置 5 类，需另行裁决（DEC 待定）。
 - 代码锚点：`BridgeAggregator.java:65-88`；hit 装载 `Assess5230CalculateService.java:260-265`；
   枚举 `domain/enums/SingleIndicator.java:10-25`
 - 测试锚点：BridgeAggregatorTest `singleControlHitForcesClass5AndCapsAt40`、
