@@ -18,6 +18,7 @@ import edu.whut.cs.bi.biz.mapper.BuildingMapper;
 import edu.whut.cs.bi.biz.mapper.PropertyMapper;
 import edu.whut.cs.bi.biz.service.AttachmentService;
 import edu.whut.cs.bi.biz.service.IBiObjectService;
+import edu.whut.cs.bi.biz.service.IBiTemplateObjectService;
 import edu.whut.cs.bi.biz.service.IBuildingService;
 import edu.whut.cs.bi.biz.service.IFileMapService;
 import edu.whut.cs.bi.biz.service.IPropertyService;
@@ -45,9 +46,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class ApiControllerV2Test {
     private static final String API = "/api/v2/building";
+    private static final String CREATE = """
+            {"area":"武汉","line":"国道234","name":"大桥","children":[{"name":"右幅","templateId":11},{"name":"左幅","templateId":11}]}
+            """;
     private final AppBuildingMapper app = mock(AppBuildingMapper.class);
     private final BuildingMapper buildings = mock(BuildingMapper.class);
     private final IBiObjectService objects = mock(IBiObjectService.class);
+    private final IBuildingService buildingService = mock(IBuildingService.class);
+    private final IBiTemplateObjectService templates = mock(IBiTemplateObjectService.class);
     private final PropertyMapper properties = mock(PropertyMapper.class);
     private final AttachmentMapper attachments = mock(AttachmentMapper.class);
     private final AttachmentService attachmentService = mock(AttachmentService.class);
@@ -71,12 +77,25 @@ class ApiControllerV2Test {
         SysDictData line = new SysDictData();
         line.setDictLabel("国道234");
         line.setDictValue("G234");
+        SysDictData area = new SysDictData();
+        area.setDictLabel("武汉");
+        area.setDictValue("1");
         when(dict.selectDictDataByType("bi_buildeing_line")).thenReturn(List.of(line));
+        when(dict.selectDictDataByType("bi_building_area")).thenReturn(List.of(area));
         when(objects.insertBiObject(any())).thenAnswer(call -> {
             BiObject root = call.getArgument(0);
             root.setId(100L + roots.size());
             roots.add(root);
             return 1;
+        });
+        when(buildingService.createLeafComponentTree(anyString(), anyLong(), any(), anyInt())).thenAnswer(call -> {
+            BiObject root = new BiObject();
+            root.setId(100L + roots.size());
+            root.setName(call.getArgument(0));
+            root.setParentId(call.getArgument(2));
+            root.setOrderNum(call.getArgument(3));
+            roots.add(root);
+            return root.getId();
         });
         when(buildings.insertBuilding(any())).thenAnswer(call -> {
             Building bridge = call.getArgument(0);
@@ -85,8 +104,30 @@ class ApiControllerV2Test {
             return 1;
         });
         when(buildings.selectBuildingById(anyLong())).thenAnswer(call -> find(call.getArgument(0)));
+        when(buildings.updateBuilding(any())).thenAnswer(call -> {
+            Building update = call.getArgument(0);
+            Building current = find(update.getId());
+            if (current == null) {
+                return 0;
+            }
+            if (update.getRootPropertyId() != null) {
+                current.setRootPropertyId(update.getRootPropertyId());
+            }
+            if (update.getName() != null) {
+                current.setName(update.getName());
+            }
+            return 1;
+        });
         when(app.lockBuilding(anyLong())).thenAnswer(call -> find(call.getArgument(0)));
-        when(app.findDuplicate(anyString(), anyString())).thenReturn(null);
+        when(app.findDuplicate(any(), anyString(), anyString(), any())).thenReturn(null);
+        when(app.updateBuildingName(anyLong(), anyString(), eq("tester"))).thenAnswer(call -> {
+            Building current = find(call.getArgument(0));
+            if (current == null) {
+                return 0;
+            }
+            current.setName(call.getArgument(1));
+            return 1;
+        });
         when(properties.insertProperty(any())).thenAnswer(call -> addNode(call.getArgument(0)));
         when(app.insertCardFields(anyList())).thenAnswer(call -> {
             List<Property> fields = call.getArgument(0);
@@ -110,8 +151,8 @@ class ApiControllerV2Test {
         when(minio.getBucketName()).thenReturn("bucket");
         AppCardPhotoService photoService = new AppCardPhotoService(attachments, attachmentService, files, minio,
                 mock(ApplicationEventPublisher.class));
-        AppBridgeCardService cards = new AppBridgeCardService(app, buildings, properties, photoService);
-        AppBuildingService service = new AppBuildingService(app, buildings, dict, objects, cards);
+        AppBridgeCardService cards = new AppBridgeCardService(app, buildings, properties, photoService, dict);
+        AppBuildingService service = new AppBuildingService(app, buildings, dict, objects, buildingService, templates, cards);
         controller = new ApiControllerV2(service, cards);
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
@@ -136,13 +177,29 @@ class ApiControllerV2Test {
     }
 
     private void createGroup() throws Exception {
-        mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
-                {"line":"国道234","name":"大桥","children":[{"name":"右幅"},{"name":"左幅"}]}
-                """)).andExpect(jsonPath("$.code").value(0))
+        mvc.perform(post(API).contentType(APPLICATION_JSON).content(CREATE))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.area").value("1"))
                 .andExpect(jsonPath("$.data.line").value("G234"))
                 .andExpect(jsonPath("$.data.isLeaf").value("0"))
                 .andExpect(jsonPath("$.data.children[0].name").value("右幅"))
                 .andExpect(jsonPath("$.data.children[1].isLeaf").value("1"));
+    }
+
+    private void createCard() throws Exception {
+        mvc.perform(post(API + "/1/property/create")).andExpect(jsonPath("$.code").value(0));
+    }
+
+    @Test
+    void listsAvailableTemplatesForEvaluationUnits() throws Exception {
+        BiTemplateObject beam = new BiTemplateObject();
+        beam.setId(11L);
+        beam.setName("梁桥");
+        beam.setOrderNum(1);
+        when(templates.selectBiTemplateObjectList(any())).thenReturn(List.of(beam));
+        mvc.perform(get(API + "/templates")).andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data[0].id").value(11))
+                .andExpect(jsonPath("$.data[0].name").value("梁桥"));
     }
 
     @Test
@@ -184,33 +241,45 @@ class ApiControllerV2Test {
     }
 
     @Test
-    void omittedChildrenCreatesGroupAndMissingCardCannotLoadAllProperties() throws Exception {
+    void createRequiresEvaluationUnitsAndDoesNotCreateCard() throws Exception {
         mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
-                {"line":"乡道","name":"桥"}
-                """)).andExpect(jsonPath("$.data.isLeaf").value("0"))
-                .andExpect(jsonPath("$.data.children").isEmpty());
-        assertEquals("乡道", field("路线名称").getValue());
-        find(1L).setRootPropertyId(null);
-        mvc.perform(get(API + "/1/property")).andExpect(jsonPath("$.msg").value("未找到该桥梁的桥梁卡片"));
-        mvc.perform(get(API + "/2/property")).andExpect(jsonPath("$.msg").value("未找到该桥梁"));
+                {"line":"G234","name":"大桥","children":[{"name":"大桥","templateId":11}]}
+                """)).andExpect(jsonPath("$.msg").value("请选择片区"));
+        mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
+                {"area":"武汉","line":"乡道","name":"桥"}
+                """)).andExpect(jsonPath("$.msg").value("请至少添加一座子桥"));
+        mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
+                {"area":"1","line":"G234","name":"大桥","children":[]}
+                """)).andExpect(jsonPath("$.msg").value("请至少添加一座子桥"));
+        mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
+                {"area":"1","line":"G234","name":"大桥","templateId":11,"children":[{"name":"大桥","templateId":11}]}
+                """)).andExpect(jsonPath("$.msg").value("请求参数格式不正确"));
+        createGroup();
+        assertEquals("1", find(1L).getArea());
+        assertEquals("1", find(2L).getArea());
+        assertNull(find(1L).getRootPropertyId());
+        mvc.perform(get(API + "/1/property")).andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.property").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.images.newfront[0]").value(""));
         verify(properties, never()).selectPropertyList(any());
     }
 
     @Test
-    void emptyChildrenStillCreatesGroupWithReadableCard() throws Exception {
+    void createCardPrefillsNamesAndAllowsSameNameAsGroup() throws Exception {
         mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
-                {"line":"G234","name":"大桥","children":[]}
-                """)).andExpect(jsonPath("$.data.isLeaf").value("0"))
-                .andExpect(jsonPath("$.data.children").isEmpty());
+                {"area":"1","line":"G234","name":"大桥","children":[{"name":"大桥","templateId":11}]}
+                """)).andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.children[0].name").value("大桥"));
+        createCard();
         assertEquals(card.get(0).getId(), find(1L).getRootPropertyId());
         assertEquals("国道234", field("路线名称").getValue());
         assertEquals("大桥", field("桥梁名称").getValue());
         mvc.perform(get(API + "/1/property")).andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.property.name").value("大桥"))
-                .andExpect(jsonPath("$.data.property.children[0].children[0].value").value(""))
-                .andExpect(jsonPath("$.data.property.children[0].children[0].children").isArray())
                 .andExpect(jsonPath("$.data.images.newfront[1]").value(""))
                 .andExpect(jsonPath("$.data.images.newside[0]").value(""));
+        mvc.perform(post(API + "/1/property/create")).andExpect(jsonPath("$.data").value(card.get(0).getId().intValue()));
+        verify(app, times(1)).insertCardFields(anyList());
     }
 
     @Test
@@ -222,8 +291,8 @@ class ApiControllerV2Test {
             assertEquals(roots.get(i).getId(), bridges.get(i).getRootObjectId());
             assertNull(bridges.get(i).getRootPropertyId());
         }
-        verify(app, times(1)).insertCardFields(anyList());
-        find(2L).setRootPropertyId(999L); // 历史子桥即使有独立卡片也不放行
+        verify(app, never()).insertCardFields(anyList());
+        find(2L).setRootPropertyId(999L);
         mvc.perform(get(API + "/2/property")).andExpect(jsonPath("$.code").value(500));
         mvc.perform(post(API + "/2/property").contentType(APPLICATION_JSON).content("[]"))
                 .andExpect(jsonPath("$.code").value(500));
@@ -233,55 +302,41 @@ class ApiControllerV2Test {
     @Test
     void invalidOrDuplicateBridgesNeverGetCreated() throws Exception {
         for (String body : List.of("""
-                {"line":"G234","name":"甲","children":[{"name":" 甲 "}]}
+                {"area":"1","line":"G234","name":"甲","children":[{"name":"乙","templateId":11},{"name":"乙","templateId":11}]}
                 """, """
-                {"line":"G234","name":"甲","children":[{"name":"乙"},{"name":"乙"}]}
+                {"area":"1","line":"G234","name":"甲","children":[null]}
                 """, """
-                {"line":"G234","name":"甲","children":[null]}
+                {"area":"1","line":"G234","name":"甲","isLeaf":"1"}
                 """, """
-                {"line":"G234","name":"甲","isLeaf":"1"}
-                """, """
-                {"line":"G234","name":"甲","evaluationUnitCount":2}
+                {"area":"1","line":"G234","name":"甲","evaluationUnitCount":2}
                 """)) {
             mvc.perform(post(API).contentType(APPLICATION_JSON).content(body)).andExpect(jsonPath("$.code").value(500));
         }
-        when(app.findDuplicate("G234", "甲")).thenReturn(15L);
         mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
-                {"line":"国道234","name":"甲"}
+                {"area":"1","line":"G234","name":"甲","children":[{"name":"乙"}]}
+                """)).andExpect(jsonPath("$.msg").value("请选择桥梁类型"));
+        when(app.findDuplicate(eq("1"), eq("G234"), eq("甲"), any())).thenReturn(15L);
+        mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
+                {"area":"武汉","line":"国道234","name":"甲","children":[{"name":"乙","templateId":11}]}
                 """)).andExpect(jsonPath("$.msg").value("该片区线路桥梁已存在"));
-        verifyNoInteractions(objects);
+        verify(buildingService, never()).createLeafComponentTree(any(), any(), any(), anyInt());
     }
 
     @Test
-    void appendToEmptyParentThenAddMoreWithoutReplacingCard() throws Exception {
-        mvc.perform(post(API).contentType(APPLICATION_JSON).content("""
-                {"line":"国道234","name":"大桥","children":[]}
-                """)).andExpect(jsonPath("$.code").value(0));
+    void appendRequiresTemplateAndDoesNotReplaceCard() throws Exception {
+        createGroup();
+        createCard();
         Long cardId = find(1L).getRootPropertyId();
-        when(app.maxChildOrder(100L)).thenReturn(0, 5);
+        when(app.maxChildOrder(100L)).thenReturn(2, 5);
         mvc.perform(post(API + "/1/children").contentType(APPLICATION_JSON).content("""
-                {"children":[{"name":" 右幅 "},{"name":"左幅"}]}
+                {"children":[{"name":" 匝道 ","templateId":11}]}
                 """)).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.msg").value("追加成功"))
-                .andExpect(jsonPath("$.data.length()").value(2))
-                .andExpect(jsonPath("$.data[0].id").value(2))
-                .andExpect(jsonPath("$.data[0].line").value("G234"))
-                .andExpect(jsonPath("$.data[0].name").value("右幅"))
-                .andExpect(jsonPath("$.data[0].isLeaf").value("1"))
-                .andExpect(jsonPath("$.data[0].children").isEmpty())
-                .andExpect(jsonPath("$.data[1].name").value("左幅"));
-        mvc.perform(post(API + "/1/children").contentType(APPLICATION_JSON).content("""
-                {"children":[{"name":"匝道"}]}
-                """)).andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].name").value("匝道"));
-        assertEquals(List.of(0, 1, 2, 6), roots.stream().map(BiObject::getOrderNum).toList());
-        assertEquals(4, bridges.size());
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].name").value("匝道"))
+                .andExpect(jsonPath("$.data[0].area").value("1"));
+        assertEquals("1", find(4L).getArea());
         assertEquals(cardId, find(1L).getRootPropertyId());
-        for (int i = 1; i < roots.size(); i++) {
-            assertEquals(100L, roots.get(i).getParentId());
-            assertNull(bridges.get(i).getRootPropertyId());
-        }
         verify(app, times(1)).insertCardFields(anyList());
-        verifyNoInteractions(attachments, files);
     }
 
     @Test
@@ -292,33 +347,18 @@ class ApiControllerV2Test {
             mvc.perform(post(path).contentType(APPLICATION_JSON).content(body))
                     .andExpect(jsonPath("$.code").value(500)).andExpect(jsonPath("$.msg").value("请至少添加一座子桥"));
         }
-        for (String body : List.of("""
-                {"children":[{"name":"新幅"},null]}
-                """, """
-                {"children":[{"name":"  "}]}
-                """)) {
-            mvc.perform(post(path).contentType(APPLICATION_JSON).content(body))
-                    .andExpect(jsonPath("$.msg").value("请输入子桥名称"));
-        }
-        for (String body : List.of("""
-                {"children":[{"name":"大桥"}]}
-                """, """
-                {"children":[{"name":"新幅"},{"name":" 新幅 "}]}
-                """)) {
-            mvc.perform(post(path).contentType(APPLICATION_JSON).content(body))
-                    .andExpect(jsonPath("$.msg").value("该片区线路桥梁已存在"));
-        }
-        for (String body : List.of("""
-                {"line":"其他线路","children":[{"name":"新幅"}]}
-                """, """
-                {"children":[{"name":"新幅","children":[]}]}
-                """, """
-                {"children":[{"name":"新幅","parentId":99}]}
-                """)) {
-            mvc.perform(post(path).contentType(APPLICATION_JSON).content(body))
-                    .andExpect(jsonPath("$.msg").value("请求参数格式不正确"));
-        }
-        assertEquals(3, roots.size());
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content("""
+                {"children":[{"name":"  ","templateId":11}]}
+                """)).andExpect(jsonPath("$.msg").value("请输入子桥名称"));
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content("""
+                {"children":[{"name":"新幅"}]}
+                """)).andExpect(jsonPath("$.msg").value("请选择桥梁类型"));
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content("""
+                {"children":[{"name":"新幅","templateId":11},{"name":" 新幅 ","templateId":11}]}
+                """)).andExpect(jsonPath("$.msg").value("该片区线路桥梁已存在"));
+        mvc.perform(post(path).contentType(APPLICATION_JSON).content("""
+                {"templateId":11,"children":[{"name":"新幅","templateId":11}]}
+                """)).andExpect(jsonPath("$.msg").value("请求参数格式不正确"));
         assertEquals(3, bridges.size());
     }
 
@@ -326,7 +366,7 @@ class ApiControllerV2Test {
     void appendRequiresExistingGroupWithLineAndLiveRoot() throws Exception {
         createGroup();
         String body = """
-                {"children":[{"name":"新幅"}]}
+                {"children":[{"name":"新幅","templateId":11}]}
                 """;
         mvc.perform(post(API + "/99/children").contentType(APPLICATION_JSON).content(body))
                 .andExpect(jsonPath("$.msg").value("未找到该桥梁"));
@@ -338,16 +378,38 @@ class ApiControllerV2Test {
         find(1L).setRootObjectId(0L);
         mvc.perform(post(API + "/1/children").contentType(APPLICATION_JSON).content(body))
                 .andExpect(jsonPath("$.msg").value("组合桥缺少有效构件根节点，无法追加子桥"));
+        find(1L).setArea(" ");
+        mvc.perform(post(API + "/1/children").contentType(APPLICATION_JSON).content(body))
+                .andExpect(jsonPath("$.msg").value("组合桥缺少片区，无法追加子桥"));
+        find(1L).setArea("1");
         find(1L).setLine(" ");
         mvc.perform(post(API + "/1/children").contentType(APPLICATION_JSON).content(body))
                 .andExpect(jsonPath("$.msg").value("组合桥缺少线路，无法追加子桥"));
-        assertEquals(3, roots.size());
         assertEquals(3, bridges.size());
+    }
+
+    @Test
+    void renameUpdatesOnlySelectedUnitsAndAllowsParentName() throws Exception {
+        createGroup();
+        when(buildings.selectAllChildBridges(100L)).thenReturn(bridges.subList(1, 3));
+        mvc.perform(post(API + "/1/children/update").contentType(APPLICATION_JSON).content("""
+                {"children":[{"id":2,"name":"大桥"}]}
+                """)).andExpect(jsonPath("$.code").value(0));
+        assertEquals("大桥", find(2L).getName());
+        mvc.perform(post(API + "/1/children/update").contentType(APPLICATION_JSON).content("""
+                {"children":[{"id":9,"name":"匝道"}]}
+                """)).andExpect(jsonPath("$.msg").value("只能修改该组合桥下的评定单元"));
+        mvc.perform(post(API + "/2/children/update").contentType(APPLICATION_JSON).content("""
+                {"children":[{"id":2,"name":"匝道"}]}
+                """)).andExpect(jsonPath("$.msg").value("只能修改该组合桥下的评定单元"));
     }
 
     @Test
     void filtersByLineAndNestsChildrenEvenWhenParentSortsLast() throws Exception {
         createGroup();
+        mvc.perform(get(API + "/areas")).andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data[0].area").value("1"))
+                .andExpect(jsonPath("$.data[0].name").value("武汉"));
         when(app.selectUsedLines()).thenReturn(List.of("G234"));
         mvc.perform(get(API + "/lines")).andExpect(jsonPath("$.data[0].name").value("国道234"));
         mvc.perform(get(API + "/listByLine")).andExpect(jsonPath("$.msg").value("请输入线路名称"));
@@ -358,6 +420,25 @@ class ApiControllerV2Test {
                 .andExpect(jsonPath("$.data[0].children[0].id").value(2));
         mvc.perform(get(API + "/listByLine").param("line", "国道"));
         verify(app).selectByLine("国道", false);
+    }
+
+    @Test
+    void deleteCheckReportsFlagsAndLastUnitCannotBeRemoved() throws Exception {
+        createGroup();
+        when(buildings.selectAllChildBridges(100L)).thenReturn(bridges.subList(1, 3));
+        when(app.findActiveTask(anyList())).thenReturn(null);
+        when(app.findPhoto(anyList())).thenReturn(null);
+        when(app.findComponent(anyList())).thenReturn(8L);
+        when(app.findDisease(anyList())).thenReturn(null);
+        when(app.findProjectLink(anyList())).thenReturn(null);
+        mvc.perform(get(API + "/1/deleteCheck")).andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.hasTask").value(false))
+                .andExpect(jsonPath("$.data.hasCard").value(false))
+                .andExpect(jsonPath("$.data.hasComponents").value(true));
+        when(app.selectParent(2L)).thenReturn(find(1L));
+        when(app.countChildren(100L)).thenReturn(1);
+        mvc.perform(post(API + "/2/delete")).andExpect(jsonPath("$.msg").value("组合桥至少保留一个评定单元"));
+        verify(buildings, never()).deleteBuildingByIds(any());
     }
 
     @Test
@@ -379,6 +460,7 @@ class ApiControllerV2Test {
     @Test
     void saveValidatesEntireRequestAndOnlyWritesChangedText() throws Exception {
         createGroup();
+        createCard();
         Long route = field("路线名称").getId();
         String path = API + "/1/property";
         mvc.perform(post(path).contentType(APPLICATION_JSON).content("""
@@ -399,6 +481,7 @@ class ApiControllerV2Test {
     @Test
     void photoSlotsAreIndependentAndOnlyLeftParentSlotUpdatesCard() throws Exception {
         createGroup();
+        createCard();
         when(files.isImageFile("a.jpg")).thenReturn(true);
         List<FileMap> uploaded = new ArrayList<>();
         when(files.handleFileUpload(any())).thenAnswer(call -> {

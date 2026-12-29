@@ -23,6 +23,18 @@ public class ApiControllerV2 {
     private final AppBuildingService buildings;
     private final AppBridgeCardService cards;
 
+    @GetMapping("/templates")
+    @RequiresPermissions("biz:building:add")
+    public AjaxResult templates() {
+        return AjaxResult.success("查询成功", buildings.templates());
+    }
+
+    @GetMapping("/areas")
+    @RequiresPermissions("biz:building:list")
+    public AjaxResult areas() {
+        return AjaxResult.success("查询成功", buildings.areas());
+    }
+
     @GetMapping("/lines")
     @RequiresPermissions("biz:building:list")
     public AjaxResult lines() {
@@ -49,6 +61,20 @@ public class ApiControllerV2 {
         return AjaxResult.success("追加成功", buildings.appendChildren(bid, request));
     }
 
+    @PostMapping("/{bid}/children/update")
+    @RequiresPermissions("biz:building:add")
+    public AjaxResult renameChildren(@PathVariable("bid") Long bid,
+                                     @RequestBody(required = false) AppBuildingService.RenameRequest request) {
+        buildings.renameChildren(bid, request);
+        return AjaxResult.success("修改成功");
+    }
+
+    @GetMapping({"/{bid}/deleteCheck", "/deleteCheck"})
+    @RequiresPermissions("biz:building:remove")
+    public AjaxResult deleteCheck(@PathVariable(value = "bid", required = false) Long bid) {
+        return AjaxResult.success("查询成功", buildings.deleteCheck(bid));
+    }
+
     @PostMapping({"/{bid}/delete", "/delete"})
     @RequiresPermissions("biz:building:remove")
     public AjaxResult delete(@PathVariable(value = "bid", required = false) Long bid) {
@@ -60,6 +86,12 @@ public class ApiControllerV2 {
     @RequiresPermissions("biz:building:view")
     public AjaxResult getProperty(@PathVariable("bid") Long bid) {
         return AjaxResult.success("查询成功", cards.get(bid));
+    }
+
+    @PostMapping("/{bid}/property/create")
+    @RequiresPermissions("biz:property:edit")
+    public AjaxResult createProperty(@PathVariable("bid") Long bid) {
+        return AjaxResult.success("创建成功", cards.create(bid));
     }
 
     @PostMapping("/{bid}/property")

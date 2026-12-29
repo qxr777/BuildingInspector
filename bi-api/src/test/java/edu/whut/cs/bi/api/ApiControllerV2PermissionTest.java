@@ -71,14 +71,20 @@ class ApiControllerV2PermissionTest {
 
     static Stream<Arguments> endpoints() {
         return Stream.of(
+                Arguments.of(ADD, get(API + "/templates")),
+                Arguments.of(LIST, get(API + "/areas")),
                 Arguments.of(LIST, get(API + "/lines")),
                 Arguments.of(LIST, get(API + "/listByLine").param("line", "G234")),
                 Arguments.of(ADD, post(API).contentType(APPLICATION_JSON)
-                        .content("{\"line\":\"G234\",\"name\":\"西河桥\"}")),
+                        .content("{\"area\":\"1\",\"line\":\"G234\",\"name\":\"西河桥\",\"children\":[{\"name\":\"西河桥\",\"templateId\":11}]}")),
                 Arguments.of(ADD, post(API + "/1/children").contentType(APPLICATION_JSON)
-                        .content("{\"children\":[{\"name\":\"左幅\"}]}")),
+                        .content("{\"children\":[{\"name\":\"左幅\",\"templateId\":11}]}")),
+                Arguments.of(ADD, post(API + "/1/children/update").contentType(APPLICATION_JSON)
+                        .content("{\"children\":[{\"id\":2,\"name\":\"左幅\"}]}")),
+                Arguments.of(REMOVE, get(API + "/1/deleteCheck")),
                 Arguments.of(REMOVE, post(API + "/1/delete")),
                 Arguments.of(VIEW, get(API + "/1/property")),
+                Arguments.of(EDIT, post(API + "/1/property/create")),
                 Arguments.of(EDIT, post(API + "/1/property").contentType(APPLICATION_JSON).content("[]")),
                 Arguments.of(VIEW, get(API + "/1/cardPhoto")),
                 Arguments.of(EDIT, multipart(API + "/1/cardPhoto").file("file", new byte[]{1}).param("kind", "front")),

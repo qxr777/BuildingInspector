@@ -1042,5 +1042,24 @@ public class BuildingServiceImpl implements IBuildingService {
 
         return list.get(0);
     }
+
+    @Override
+    public Long createLeafComponentTree(String buildingName, Long templateId, Long parentRootObjectId, int orderNum) {
+        BiTemplateObject template = biTemplateObjectService.selectBiTemplateObjectById(templateId);
+        if (template == null || template.getParentId() == null || template.getParentId() != 0L
+                || (template.getStatus() != null && !"0".equals(template.getStatus()))) {
+            throw new RuntimeException("未找到指定模版!");
+        }
+        List<BiTemplateObject> children = biTemplateObjectService.selectChildrenById(templateId);
+        Long rootObjectId = generateMaintenanceTree(buildingName, template, children,
+                parentRootObjectId == null ? 0L : parentRootObjectId);
+        if (orderNum != 0) {
+            BiObject root = new BiObject();
+            root.setId(rootObjectId);
+            root.setOrderNum(orderNum);
+            biObjectService.updateBiObject(root);
+        }
+        return rootObjectId;
+    }
 }
 

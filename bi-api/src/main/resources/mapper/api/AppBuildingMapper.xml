@@ -24,7 +24,7 @@
             join bi_object o on o.id = m.root_object_id and o.del_flag = '0'
             join bi_building p on p.root_object_id = o.parent_id and p.is_leaf = '0' and p.del_flag = '0'
         )
-        select b.id, b.name, b.line, b.is_leaf, p.id as parent_id
+        select b.id, b.name, b.area, b.line, b.is_leaf, p.id as parent_id
         from matched m join bi_building b on b.id = m.id
         left join bi_object o on o.id = b.root_object_id and o.del_flag = '0'
         left join bi_building p on p.root_object_id = o.parent_id and p.is_leaf = '0' and p.del_flag = '0'
@@ -32,13 +32,34 @@
     </select>
 
     <select id="findDuplicate" resultType="long">
-        select id from bi_building where del_flag = '0' and line = #{line} and name = #{name}
+        select id from bi_building
+        where del_flag = '0' and area = #{area} and line = #{line} and name = #{name}
+        <if test="excludeIds != null and excludeIds.size() > 0">
+            and id not in
+            <foreach collection="excludeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
         limit 1 for update
     </select>
 
     <select id="lockBuilding" resultMap="edu.whut.cs.bi.biz.mapper.BuildingMapper.BuildingResult">
-        select id, name, line, is_leaf, root_property_id, root_object_id
+        select id, name, area, line, is_leaf, root_property_id, root_object_id
         from bi_building where id = #{id} and del_flag = '0' for update
+    </select>
+
+    <select id="selectParent" resultMap="edu.whut.cs.bi.biz.mapper.BuildingMapper.BuildingResult">
+        select p.id, p.name, p.area, p.line, p.is_leaf, p.root_property_id, p.root_object_id
+        from bi_building b
+        join bi_object o on o.id = b.root_object_id and o.del_flag = '0'
+        join bi_building p on p.root_object_id = o.parent_id and p.is_leaf = '0' and p.del_flag = '0'
+        where b.id = #{id} and b.del_flag = '0'
+        limit 1
+    </select>
+
+    <select id="countChildren" resultType="int">
+        select count(1)
+        from bi_building b
+        join bi_object o on o.id = b.root_object_id and o.del_flag = '0'
+        where o.parent_id = #{rootId} and b.del_flag = '0'
     </select>
 
     <!-- 有效空根返回 0，根不存在或已删除时无结果。删除中间子桥后仍按最大序号追加。 -->
@@ -56,6 +77,47 @@
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
         limit 1 for update
     </select>
+
+    <select id="findProjectLink" resultType="long">
+        select t.id from bi_task t
+        join bi_project p on p.id = t.project_id and p.del_flag = '0'
+        where t.building_id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        limit 1
+    </select>
+
+    <select id="findDisease" resultType="long">
+        select id from bi_disease where building_id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        limit 1
+    </select>
+
+    <select id="findPhoto" resultType="long">
+        select id from bi_attachment
+        where type = 6 and subject_id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        and name regexp '^[01]_(newfront|newside)_'
+        limit 1
+    </select>
+
+    <select id="findComponent" resultType="long">
+        select id from bi_object
+        where del_flag = '0' and parent_id in
+        <foreach collection="rootIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        limit 1
+    </select>
+
+    <select id="findTaskInProject" resultType="long">
+        select id from bi_task
+        where del_flag = '0' and project_id = #{projectId} and building_id = #{buildingId}
+        limit 1 for update
+    </select>
+
+    <update id="updateBuildingName">
+        update bi_building
+        set name = #{name}, update_by = #{user}, update_time = now()
+        where id = #{id} and del_flag = '0'
+    </update>
 
     <!-- 使用 parent_id 索引逐层定位，不对全表 ancestors 做 FIND_IN_SET。 -->
     <update id="deleteObjectTree">

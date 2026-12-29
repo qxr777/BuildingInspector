@@ -6,6 +6,8 @@ import edu.whut.cs.bi.api.mapper.AppBuildingMapper;
 import edu.whut.cs.bi.api.vo.PropertyTreeVo;
 import edu.whut.cs.bi.biz.domain.Building;
 import edu.whut.cs.bi.biz.domain.Property;
+import com.ruoyi.system.mapper.SysDictDataMapper;
+import com.ruoyi.common.core.domain.entity.SysDictData;
 import edu.whut.cs.bi.biz.mapper.BuildingMapper;
 import edu.whut.cs.bi.biz.mapper.PropertyMapper;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +46,7 @@ public class AppBridgeCardService {
     private final BuildingMapper buildings;
     private final PropertyMapper properties;
     private final AppCardPhotoService photos;
+    private final SysDictDataMapper dictionaries;
 
     public record Edit(Long id, String value) {}
 
@@ -94,12 +97,70 @@ public class AppBridgeCardService {
     @Transactional(readOnly = true)
     public PropertyTreeVo get(Long id) {
         Building bridge = requireBuilding(buildings.selectBuildingById(id));
-        Long rootId = cardRoot(bridge);
-        Map<Long, Property> nodes = loadCard(rootId);
+        requireGroup(bridge);
         PropertyTreeVo result = new PropertyTreeVo();
-        result.setProperty(nodes.get(rootId));
         result.setImages(photos.images(id));
+        if (bridge.getRootPropertyId() == null || bridge.getRootPropertyId() <= 0) {
+            return result;
+        }
+        try {
+            result.setProperty(loadCard(bridge.getRootPropertyId()).get(bridge.getRootPropertyId()));
+        } catch (ServiceException ex) {
+            if (!NO_CARD.equals(ex.getMessage())) {
+                throw ex;
+            }
+        }
         return result;
+    }
+
+    @Transactional
+    public Long create(Long id) {
+        Building bridge = requireBuilding(appMapper.lockBuilding(id));
+        requireGroup(bridge);
+        if (bridge.getRootPropertyId() != null && bridge.getRootPropertyId() > 0) {
+            try {
+                loadCard(bridge.getRootPropertyId());
+                return bridge.getRootPropertyId();
+            } catch (ServiceException ex) {
+                if (!NO_CARD.equals(ex.getMessage())) {
+                    throw ex;
+                }
+            }
+        }
+        String user = ShiroUtils.getLoginName();
+        Long rootId = createEmptyCard(bridge.getName(), lineName(bridge.getLine()), user);
+        Building update = new Building();
+        update.setId(bridge.getId());
+        update.setRootPropertyId(rootId);
+        update.setUpdateBy(user);
+        update.setUpdateTime(new Date());
+        if (buildings.updateBuilding(update) != 1) {
+            throw new ServiceException("创建桥梁卡片失败");
+        }
+        syncLeftPhotos(bridge.getId(), rootId);
+        return rootId;
+    }
+
+    public boolean hasBusinessData(Building bridge) {
+        if (bridge == null || bridge.getRootPropertyId() == null || bridge.getRootPropertyId() <= 0) {
+            return false;
+        }
+        try {
+            for (Property field : loadCard(bridge.getRootPropertyId()).values()) {
+                if (!field.getChildren().isEmpty() || field.getId().equals(bridge.getRootPropertyId())) {
+                    continue;
+                }
+                if ("路线名称".equals(field.getName()) || "桥梁名称".equals(field.getName())) {
+                    continue;
+                }
+                if (field.getValue() != null && !field.getValue().isBlank()) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (ServiceException ex) {
+            return false;
+        }
     }
 
     @Transactional
@@ -147,11 +208,48 @@ public class AppBridgeCardService {
         return bridge;
     }
 
-    private static Long cardRoot(Building bridge) {
+    private static void requireGroup(Building bridge) {
         if (!"0".equals(bridge.getIsLeaf())) {
             throw new ServiceException("请使用组合桥 ID 读写桥梁卡片");
         }
+    }
+
+    private static Long cardRoot(Building bridge) {
+        requireGroup(bridge);
         return bridge.getRootPropertyId();
+    }
+
+    private String lineName(String line) {
+        if (line == null || line.isBlank()) {
+            return "";
+        }
+        for (SysDictData item : dictionaries.selectDictDataByType("bi_buildeing_line")) {
+            if (line.equals(item.getDictValue()) && item.getDictLabel() != null && !item.getDictLabel().isBlank()) {
+                return item.getDictLabel();
+            }
+        }
+        return line;
+    }
+
+    private void syncLeftPhotos(Long buildingId, Long rootId) {
+        Map<String, List<String>> images = photos.images(buildingId);
+        List<Property> changed = new ArrayList<>();
+        for (Property field : loadCard(rootId).values()) {
+            if (!field.getChildren().isEmpty() || field.getId().equals(rootId)) {
+                continue;
+            }
+            String url = null;
+            if (AppCardPhotoService.matchesLeftField(field.getName(), "front")) {
+                url = images.get("newfront").get(0);
+            } else if (AppCardPhotoService.matchesLeftField(field.getName(), "side")) {
+                url = images.get("newside").get(0);
+            }
+            if (url != null && !url.isBlank() && !url.equals(field.getValue())) {
+                field.setValue(url);
+                changed.add(field);
+            }
+        }
+        update(changed);
     }
 
     // 一次查询整棵树，查询和提交使用同一套属性归属判断。禁止空根 ID 触发全表查询。

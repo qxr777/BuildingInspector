@@ -130,4 +130,15 @@ public interface IBuildingService {
     public void readBuildingExcel(MultipartFile file, Long projectId);
     
     Building getUniqueBuilding(String bridgeName, String lineCode, String zipCode);
+
+    /**
+     * 按桥梁类型模板为评定单元生成构件树，并挂到指定父节点下。
+     *
+     * @param buildingName 评定单元名称
+     * @param templateId 桥梁类型模板根节点 ID
+     * @param parentRootObjectId 父节点 ID，组合桥下为组合桥构件根节点
+     * @param orderNum 在父节点下的排序号
+     * @return 新建构件根节点 ID
+     */
+    Long createLeafComponentTree(String buildingName, Long templateId, Long parentRootObjectId, int orderNum);
 }
