@@ -1,7 +1,7 @@
 # App 离线同步开发指南（前后端统一权威版）
 
-> **文档版本**：v2.3（已完成 v2.2 严格评审 P0/P1/P2 收口；原《后端数据同步开发指南》已并入并废止）  
-> **最后更新**：2026-12-29  
+> **文档版本**：v2.4（在 v2.3 基础上完成第二轮严格评审并收口；原《后端数据同步开发指南》已并入并废止）  
+> **最后更新**：2026-12-30  
 > **适用对象**：App 端开发（Vue.js + Capacitor/Cordova）与后端开发（Spring Boot 2.5.15 + MyBatis + Shiro JWT + SQLite + MinIO）  
 > **唯一权威声明**：本文件是本项目 **V2 App 端到后端数据同步的唯一技术方案与契约基准**。
 
@@ -12,6 +12,11 @@
 > 4. **方案 A 持久化 `upload_uuid`**：不建本地独立侧表，直接使用 `user.db` 中已预留的 `bi_attachment.upload_uuid TEXT` 列，并约定“仍有未完成预上传及挂接的附件时禁止覆盖替换 `user.db`”。
 > 5. **存量 MinIO 保留 + 增量 V2 仅走阿里云 OSS 直传**：V2 附件上传唯一路径为 `POST /api/v2/sync/attachment/oss/presign` → `PUT OSS` → `POST /api/v2/sync/attachment/oss/confirm`（配合 `/sync/attachment/query` 回查），以 `bi_file_map.newName` 的 `oss://` 前缀区分存储，**零 MySQL schema 改动**、对 ECS 既有 MinIO 文件零影响。
 > 6. **超 500 张大图量分片策略与 v1.6 缺陷修正**：补齐按 500 分片回查/逐批落盘 `minioId`/60 分钟 JWT 续期约定；对齐真实 SQLite DDL、WAL 安全替换与 `snake_case → camelCase` 转换示例。
+
+> **v2.4 变更（2026-12-30，第二轮严格评审收口）**
+> 1. **修正文档与代码不一致**：`bi_assess_absent_mark` 实际没有 `(task_id, unit_id, span_id, part_key)` 自然唯一键（仅 `offline_uuid` 唯一）；`bi_attachment` 真实 DDL 没有 `local_path`/`mime_type`/`file_name` 列（`upload_uuid` 是唯一预留给 App 的本地幂等列）；`bi_building`/`bi_task` 无 `is_offline_data` 列。
+> 2. **新增待修项至 §8.2**：`bi_object` 五轮收敛失败静默丢弃、`Element.objectUuid` 未强制、OSS Bucket 代码默认值不一致、删除无级联、失败批次无审计、OSS 未确认孤儿、全量重建超时等。
+> 3. **修正现场职责边界**：现场 App 可新增 `UNIT`（评定单元）节点（不仅是 `SPAN`/`LAYER`/`PART`），相应更新 §1.1 与 §4.1 `parentUuid` 约定。
 
 **历史版本摘要**：
 - v1.6（2026-10-27）：`calculate` 改由后端内部触发（App 不调）；`bi_span_component_part` 整链退役；人工判定三数组唯一写入通道收敛为 `sync/upload`。
@@ -53,7 +58,7 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
   - 业务实体以 **`offlineUuid`（UUID-4）** 为幂等键（同 UUID 重发走更新，`offlineDeleted=1` 表达删除）；
   - 文件预上传以 **`uploadUuid`（32 位去横线 hex）** 为幂等键（同 UUID 重放零重复流量，与 `offlineUuid` 互不替代）。
 - **逐行容错**：业务实体在单事务内逐行 `try/catch`，单条非法行不阻断同批其他合法行；仅未捕获的致命异常触发整批回滚。
-- **现场与云端职责边界**：桥梁本体（`bi_building`）、`ROOT`/`UNIT` 节点及 5230 检测任务均在云端 Web 建桥/任务下发时产生，随 `user.db` 下发（带 `server_id`、`is_offline_data=0`）；**现场 App 仅在下发 `UNIT` 下新增 `SPAN`/`LAYER`/`PART`、构件、病害、附件与人工判定，同步载荷 `buildings` 恒为 `[]`**。
+- **现场与云端职责边界**：桥梁本体（`bi_building`）、5230 检测任务（`bi_task`）及全桥根节点（`ROOT`，含云端建桥时生成的首个 `UNIT` 根节点）在云端 Web 建桥/任务下发时产生，随 `user.db` 下发；其中结构节点带 `server_id` 与 `is_offline_data=0`，`bi_building`/`bi_task` 为只读表（仅 `id`，无 `is_offline_data`/`offline_uuid`，App 不得离线增改）；**现场 App 可新增 `UNIT`（评定单元）节点，并在 `UNIT` 下新增 `SPAN`/`LAYER`/`PART`、构件、病害、附件与人工判定，同步载荷 `buildings` 恒为 `[]`**。
 
 ### 1.2 支持同步的实体总览
 
@@ -221,7 +226,7 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 - **展示 URL 解析规则（`oss://` 还原）**：`user.db` 的 `bi_file_map.new_name` 下发值若以 `oss://` 开头（如 `oss://v2-attachment/<uploadUuid>.jpg`），App 需在环境配置中维护与服务端 `oss.v2-attachment.public-url-prefix`（或默认 `https://<bucket>.<endpoint>`）一致的 `OSS_PUBLIC_BASE_URL`，去掉 `oss://` 前缀后拼接为 `<OSS_PUBLIC_BASE_URL>/<objectKey>`；若不以 `oss://` 开头则为存量 MinIO 文件，按原 `minio.url/bucket` 拼接。
 - **缩略图**：OSS 直传默认不生成额外缩略图文件（`thumbMinioId=null`），展示端直接对上述解析后的公网 URL 追加阿里云 OSS 图片处理参数（如 `?x-oss-process=image/resize,m_fill,w_1024,h_768/quality,q_50`）。
 - **对象归属校验**：`/sync/attachment/oss/confirm` 强制校验 `objectKey` 必须匹配 `<object-prefix><uploadUuid>`（可带 `.<ext>`），防止跨附件冒用对象。
-- **独立 Bucket 与 ACL 要求**：V2 附件直传**必须使用独立 Bucket**（默认 `bi-v2-attachment`，可通过 `OSS_V2_ATTACHMENT_BUCKET` 覆盖），设为**公共读（关闭公共写与 Bucket 列表权限）**，供 App/Web 通过 `publicUrl + ?x-oss-process=...` 直接读图；V1 整包 ZIP 的 `bi-upload-large` **保持私有**，两者严禁共用同一 Bucket。
+- **独立 Bucket 与 ACL 要求**：V2 附件直传**必须使用独立 Bucket**（默认 `bi-v2-attachment`，可通过 `OSS_V2_ATTACHMENT_BUCKET` 覆盖），设为**公共读（关闭公共写与 Bucket 列表权限）**，供 App/Web 通过 `publicUrl + ?x-oss-process=...` 直接读图；V1 整包 ZIP 的 `bi-upload-large` **保持私有**，两者严禁共用同一 Bucket。⚠ 代码实现 `OssV2AttachmentService`/`FileMapServiceImpl` 的 `@Value` 默认值仍为 `bi-upload-large`，依赖 `application.yml` 显式覆盖，部署务必确认 `OSS_V2_ATTACHMENT_BUCKET` 已注入（见 §8.2 待修项 10）。
 
 ### 3.2 离线数据同步提交
 
@@ -287,7 +292,7 @@ interface SyncEntityBase {
 }
 
 interface BiObject extends SyncEntityBase {
-  parentUuid?: string;      // 父节点 UUID（引用云端 UNIT 或同批父节点；根传 "0" 或空）
+  parentUuid?: string;      // 父节点 UUID（引用云端 ROOT/UNIT 或同批父节点；新增 UNIT 挂全桥根 ROOT 或父桥根，SPAN/LAYER/PART 依次挂链；顶层根传 "0" 或空）
   nodeType: 'UNIT' | 'SPAN' | 'LAYER' | 'PART';
   name: string;
   spanNo?: number;          // nodeType=SPAN 时跨号
@@ -380,6 +385,8 @@ interface AssessSingleControlMark extends SyncEntityBase {
   evidence?: string;
 }
 ```
+
+> ⚠ **反查缺失/失败静默风险（对应 §8.2 待修项 8/9）**：`Element.objectUuid` 为空、`Disease.buildingUuid/objectUuid` 缺失或反查不到时，当前实现**不会**像 `Attachment.minioId`、`SpanElementPart` 三 UUID、人工判定 `elementUuid` 那样计入 `syncErrors` 阻断落库——会插入 `bi_object_id=NULL` 的孤儿构件/病害（`Element.objectUuid` 非空但反查失败的情形已在 §8.2 第 3 项补齐）。App 端务必保证 `objectUuid`/`buildingUuid` 为云端既有或同批已同步节点，否则可能静默产生孤儿数据。
 
 ### 4.2 `Attachment.type` 主体路由规则
 
@@ -488,7 +495,7 @@ CREATE TABLE IF NOT EXISTS bi_assess_single_control_mark (
 );
 ```
 
-> **说明（`upload_uuid` 持久化 — 方案 A）**：不建独立侧表。服务端 `SqliteService.java` 已在 `user.db` 的 `bi_attachment` 中预留 `upload_uuid TEXT` 列，App 在本地直接写入该列保存通道 A 幂等键（`sync/upload` 时仍由 §9.3 `EXCLUDED_KEYS` 剔除）。由于云端 `bi_attachment` 不存储 `upload_uuid`（仅存于 `bi_file_upload_registry`），服务端重建下发 `user.db` 时该列默认为 `NULL`。**硬约束：本地只要仍有未完成通道 A 预上传 + `sync/upload` 挂接的待传附件（或任意图片预上传失败），必须停在预上传阶段重试，禁止整库覆盖替换 `user.db`**（含手动刷新最新包），以免冲掉尚未同步的 `upload_uuid` 与 `local_path`。
+> **说明（`upload_uuid` 持久化 — 方案 A）**：不建独立侧表。服务端 `SqliteService.java` 已在 `user.db` 的 `bi_attachment` 中预留 `upload_uuid TEXT` 列，App 在本地直接写入该列保存通道 A 幂等键（`sync/upload` 时仍由 §9.3 `EXCLUDED_KEYS` 剔除）。由于云端 `bi_attachment` 不存储 `upload_uuid`（仅存于 `bi_file_upload_registry`），服务端重建下发 `user.db` 时该列默认为 `NULL`。**硬约束：本地只要仍有未完成通道 A 预上传 + `sync/upload` 挂接的待传附件（或任意图片预上传失败），必须停在预上传阶段重试，禁止整库覆盖替换 `user.db`**（含手动刷新最新包），以免冲掉尚未同步的 `upload_uuid`。⚠ 注意：`bi_attachment` 真实 DDL **没有** `local_path`/`mime_type`/`file_name` 列，App 的本地文件路径、MIME、原始文件名等必须存于 App 侧独立本地存储，重建下发的 `user.db` 不会携带这些字段（见 §8.2 待修项 8）。
 
 ---
 
@@ -598,7 +605,7 @@ bi:
 | `Attachment` | **物理删** | 是 | 删后重算病害 `attachment_count` |
 | `SpanElementPart` | **物理删** | 是 | 自然唯一键 `(element, span, part)` |
 | `AssessManualInput` | **物理删** | 是 | 自然唯一键 `(task_id, element_uuid)` |
-| `AssessAbsentMark` | **物理删** | 是 | 自然唯一键 `(task_id, unit_id, span_id, part_key)` |
+| `AssessAbsentMark` | **物理删** | 是 | 仅 `offline_uuid` 唯一，**无** `(task_id, unit_id, span_id, part_key)` 自然键；重复记录需 App 端自控 |
 | `AssessSingleControlMark` | **物理删** | 是 | 自然唯一键 `(task_id, indicator_no)` |
 
 > 不可更新字段：`id` / `server_id`、`offline_uuid`、`is_offline_data`、`create_time`、`create_by`（`AttachmentMapper.xml` 的 `update` 已剔除 `create_by`/`create_time`/`is_offline_data`，App 载荷侧亦按 §9.3 剔除）。
@@ -620,6 +627,15 @@ bi:
 5. ~~**V2 通道 B 代码清理**~~：已从 `ApiControllerV2.java` 移除 `/sync/attachment/oss`，并从 `IFileMapService`/`FileMapServiceImpl` 移除 `handleDiseasePhotosZip`（V1 `ApiController.java` 与 `OssBridgeUploadUtil.java` 原样保留）。
 6. **`AssessSingleControlMark` 唯一键规则**：DDL 已存在 `uk_assess_sc_task_indicator(task_id, indicator_no)`，换新 `offlineUuid` 重录会触发 `DuplicateKeyException` 并进入 `syncErrors`；**App 端修改同一项判定必须复用原 `offlineUuid`，若确需删后重录，需将 `offlineDeleted=1` 的删除项排在新增项之前或分两批提交**。
 7. **多设备并发编辑**：当前无设备锁，避免同一账号在多台设备同时离线编辑同一条记录。
+8. **`bi_object` 五轮收敛失败静默丢弃（P0）**：`processBiObjects` 对 5 轮后仍无法反查出父节点的行**既不落库也不写 `errors`**，`syncFailureCount` 仍为 0，App 按门禁覆盖本地库会丢失未同步节点；需在循环结束后把未处理行补记为 error。
+9. **`Element.objectUuid` / `Disease.objectUuid` 缺失时未阻断（P1）**：本表第 3 项已补齐“`objectUuid` 非空但反查失败→计入 `syncErrors`”，但**完全缺失/为空**时仍会静默插入 `bi_object_id=NULL` 的孤儿构件/病害（`processDiseases` 对 `buildingUuid`/`objectUuid` 反查失败同样不阻断、直接落库），且不计 `syncErrors`；需对“必需字段缺失”也走 addError 阻断。
+10. **OSS Bucket 代码默认值不一致（P1）**：`OssV2AttachmentService` 与 `FileMapServiceImpl` 的 `@Value` 默认仍为 `bi-upload-large`（V1 私有桶），与 `application.yml`/本文档的 `bi-v2-attachment` 不符；配置缺失会误写 V1 私有桶且 `publicUrl` 读取失败，建议改为无默认或默认 `bi-v2-attachment` 并 fail-fast。
+11. **删除无级联（P1）**：删除 `bi_object`（逻辑删）/`bi_disease`（物理删）不级联子树/详情/附件，App 必须自底向上枚举子树并逐行置 `offlineDeleted=1`，否则产生指向已删父节点的孤儿数据。
+12. **`AssessAbsentMark` 无自然唯一键、`AssessManualInput` 另有 `(task_id, element_uuid)` 唯一键（P1）**：两者换新 `offlineUuid` 重录分别会产生重复行 / 撞键进入 `syncErrors`；修改同一项判定必须复用原 `offlineUuid`（§7.2 已修正自然键描述）。
+13. **致命异常无审计痕迹（P2）**：`bi_sync_log` 的 `insert` 与 `updateStatus(2)` 与管线同事务，致命异常整批回滚后失败批次在 `bi_sync_log` 无任何记录，排查需依赖应用错误日志。
+14. **OSS 直传“已 PUT 未 confirm”孤儿（P2）**：已上传 OSS 但未确认的对象无 `bi_file_upload_registry` 记录，§11.3 #4 的清理 SQL 覆盖不到，公共读桶会永久残留，需补充 OSS 生命周期或对账任务。
+15. **同步请求内全量重建 `user.db`（P2）**：`/sync/upload` 在同一 HTTP 请求内同步执行 `generateUserSqliteSync`，大项目/多任务可能超过 §3.2 建议的 60~120s 超时；大批量场景需异步化或分页重建。
+16. **`bi_building.offline_uuid` 未兜底（P2）**：`insertBuildings` 未用 `offlineUuidOrNew`，存量桥梁 `offline_uuid` 为 NULL 时，type=6 立面照的 `offlineSubjectUuid` 反查会失败。
 
 ---
 
@@ -660,7 +676,9 @@ function toCamelCase(str) {
   return str.replace(/_([a-z0-9])/g, (_, ch) => ch.toUpperCase())
 }
 
-// 剔除仅本地使用的列及不可篡改审计列
+// 剔除不可篡改审计列、server_id 及仅 App 本地使用的列：
+//   upload_uuid 存在于 bi_attachment；local_path/mime_type/file_name 为 App 侧本地字段
+//   （不在服务端 DDL 内），统一在此剔除，防止误传未知键
 const EXCLUDED_KEYS = new Set([
   'server_id', 'local_path', 'upload_uuid', 'mime_type', 'file_name',
   'create_by', 'create_time', 'update_by', 'update_time', 'is_offline_data'
@@ -874,8 +892,8 @@ WHERE r.create_time < DATE_SUB(NOW(), INTERVAL 30 DAY)
 
 - **Q1：为什么不能直接把 `user.db` 的 `SELECT *` 行放进 `/sync/upload`？**  
   SQLite 为 `snake_case`，后端 `fastjson` 反序列化要求 `camelCase`，必须经过 §9.3 转换并剔除本地专用列。
-- **Q2：`bi_object` 增量新增时要不要重传云端下发的 `UNIT` 节点？**  
-  不需要。`parentUuid` 直接引用 `user.db` 中 `UNIT` 的 `offline_uuid`，服务端会回查云端补齐。
+- **Q2：`bi_object` 增量新增（含新增 `UNIT`）时要不要重传云端下发的 `ROOT`/`UNIT` 节点？**  
+  不需要。`parentUuid` 直接引用 `user.db` 中 `ROOT`/`UNIT` 的 `offline_uuid`，服务端会回查云端补齐。
 - **Q3：重拍病害照片如何避免重复附件行和 `attachment_count` 翻倍？**  
   保留原附件 `offlineUuid`，为新照片生成**新 `uploadUuid`** 直传 OSS 并 confirm 拿新 `minioId`，再提交 `attachments[]`，服务端按 `offlineUuid` 覆盖更新并重算数量。
 - **Q4：返回 `服务端登记状态不一致，请联系管理员` 怎么办？**  

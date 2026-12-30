@@ -3,14 +3,16 @@
 """
 生成 App 现场离线作业两个阶段的 user.db 样例（与 E2E-APP-001 / AppOfflineWorkflowE2ETest 同构）。
 
-业务边界：桥梁本体不在现场创建。ROOT/UNIT、bi_building、5230 任务均由云端建桥/任务下发
-产生并随离线包下发（server_id 有值、is_offline_data=0）；现场只在下发的 UNIT 下新增
-SPAN/LAYER/PART 以及构件页数据，sync/upload 的 buildings 恒为空数组。
+业务边界：桥梁本体不在现场创建。bi_building、5230 任务、全桥根节点 ROOT 及下发的 UNIT
+（评定单元）由云端建桥/任务下发产生并随离线包下发（server_id 有值、is_offline_data=0）；
+现场可新增 UNIT（评定单元，挂全桥根 ROOT），并在 UNIT 下新增 SPAN/LAYER/PART 及构件页数据，
+sync/upload 的 buildings 恒为空数组。
 
 产出（与本脚本同目录）：
-  user_stage1_span_part_added.db   第一批同步时刻：下载包 + 现场增补 2单元×2跨(含层/部件)
-  user_stage2_assessment_inputs.db 第二批同步时刻：结构行已随刷新包转为服务端行(server_id 回填、
-                                   is_offline_data=0)，现场再录构件/病害/详情/照片/人工判定
+  user_stage1_span_part_added.db   第一批同步时刻：下载包 + 现场新增 1 个评定单元 UNIT
+                                   + 4 SPAN + 1 LAYER + 1 PART（乱序，全部 is_offline_data=1）
+  user_stage2_assessment_inputs.db 第二批同步时刻：结构行（含新增 UNIT）已随刷新包转为服务端行
+                                   (server_id 回填、is_offline_data=0)，现场再录构件/病害/详情/照片/人工判定
 
 DDL 逐字摘自 SqliteService（bi-biz，用户包 14 张表：createAllTables 13 张 + doGenerateUserSqlite
 另含 bi_property）；ID 为便于阅读的固定演示值，
@@ -41,13 +43,14 @@ DDL = [
 # ---- 稳定演示身份（同步只认 offline_uuid；ID 仅便于阅读） ----
 BUILDING_ID, TASK_ID = 9101, 9101
 ROOT_ID, U1_ID, U2_ID = 9201, 9202, 9203
-# 现场增补 6 个结构节点的服务端 ID（第一批同步后由云端分配，刷新包带回）
+# 现场增补的服务端 ID：新增评定单元 U3=9210，结构节点 9204~9209（第一批同步后由云端分配，刷新包带回）
+U3_ID = 9210
 S1_ID, S2_ID, S3_ID, S4_ID, LAYER_ID, SLAB_ID = 9204, 9205, 9206, 9207, 9208, 9209
 EDI_TYPE_ID = 9301          # 云端字典中的 5230/EDI 病害类型（演示值）
 MINIO_ID, THUMB_ID = 9401, 9402  # 预上传返回的原图/缩略图 bi_file_map id（演示值）
 
 B = "appdemo-building"
-ROOT, U1, U2 = "appdemo-root", "appdemo-unit1", "appdemo-unit2"
+ROOT, U1, U2, U3 = "appdemo-root", "appdemo-unit1", "appdemo-unit2", "appdemo-unit3"
 S1, S2, S3, S4 = "appdemo-u1span1", "appdemo-u1span2", "appdemo-u2span1", "appdemo-u2span2"
 LAYER, SLAB = "appdemo-layer", "appdemo-slab"
 ELEM, ANCHOR = "appdemo-element", "appdemo-anchor"
@@ -82,18 +85,20 @@ def _insert_downloaded_objects(conn):
 
 
 def add_field_structure(conn, flagged_offline, server_ids):
-    """现场在下发的 UNIT 下乱序增补：4 SPAN + 1 LAYER + 1 PART。
+    """现场乱序增补：1 个 UNIT（评定单元三，挂全桥根 ROOT）+ 4 SPAN + 1 LAYER + 1 PART。
 
     flagged_offline=True：本地新建（server_id=NULL、is_offline_data=1，第一批同步上传）；
     flagged_offline=False：第一批同步后的刷新包形态（server_id 已回填、is_offline_data=0）。
     """
     flag = 1 if flagged_offline else 0
     # 刷新包形态下 server_id 与服务端 parent_id 均已回填（对应 insertBiObjects 出包列）
-    sid_of = {S1: S1_ID, S2: S2_ID, S3: S3_ID, S4: S4_ID, LAYER: LAYER_ID, SLAB: SLAB_ID}
-    parent_id_of = {U1: U1_ID, U2: U2_ID, S1: S1_ID, LAYER: LAYER_ID}
+    sid_of = {U3: U3_ID, S1: S1_ID, S2: S2_ID, S3: S3_ID, S4: S4_ID, LAYER: LAYER_ID, SLAB: SLAB_ID}
+    parent_id_of = {ROOT: ROOT_ID, U1: U1_ID, U2: U2_ID, S1: S1_ID, LAYER: LAYER_ID}
     rows = [
         # offline_uuid, server_id, parent_id, parent_uuid, name, node_type, bridge_type,
         # span_no, gamma, omega, props_json
+        # 现场新增评定单元三（UNIT）：parent_uuid 指向云端下发的全桥根 ROOT
+        (U3, ROOT, "评定单元三", "UNIT", "B01", None, None, None, None),
         (SLAB, LAYER, "实心板", "PART", None, None, None, 75, '{"part":"slab"}'),
         (S1, U1, "第1跨", "SPAN", "B01", 1, None, None, None),
         (S2, U1, "第2跨", "SPAN", "B01", 2, None, None, None),
