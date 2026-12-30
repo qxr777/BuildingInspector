@@ -86,12 +86,6 @@
         limit 1
     </select>
 
-    <select id="findDisease" resultType="long">
-        select id from bi_disease where building_id in
-        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
-        limit 1
-    </select>
-
     <select id="findPhoto" resultType="long">
         select id from bi_attachment
         where type = 6 and subject_id in
