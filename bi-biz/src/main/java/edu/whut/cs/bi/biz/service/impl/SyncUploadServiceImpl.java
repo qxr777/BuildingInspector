@@ -197,8 +197,9 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
                     continue;
 
                 Long parentId = 0L;
-                if (item.getParentUuid() != null && !item.getParentUuid().isEmpty()
-                        && !"0".equals(item.getParentUuid())) {
+                boolean hasParentUuid = item.getParentUuid() != null && !item.getParentUuid().isEmpty()
+                        && !"0".equals(item.getParentUuid());
+                if (hasParentUuid) {
                     parentId = resolveBiObjectId(item.getParentUuid(), uuidMap);
                     if (parentId == null)
                         continue;
@@ -230,6 +231,15 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
                         continue;
                     }
 
+                    // 新增非 ROOT 节点禁止 parentUuid 为空或 "0"，避免产生孤儿根树
+                    if (!hasParentUuid && !"ROOT".equals(item.getNodeType())) {
+                        result.addError(ENTITY_OBJECT, item.getOfflineUuid(),
+                                "新增结构节点必须指定有效的 parentUuid");
+                        processedUuids.add(item.getOfflineUuid());
+                        roundCount++;
+                        continue;
+                    }
+
                     if (parentId != 0L) {
                         BiObject parentNode = biObjectMapper.selectBiObjectById(parentId);
                         item.setAncestors(
@@ -253,6 +263,13 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
             }
             if (processedUuids.size() == total || roundCount == 0)
                 break;
+        }
+
+        // 收敛失败兜底：显式计入 syncErrors/failureCount，防止门禁漏判导致 App 覆盖本地库静默丢节点
+        for (BiObject item : list) {
+            if (!processedUuids.contains(item.getOfflineUuid())) {
+                result.addError(ENTITY_OBJECT, item.getOfflineUuid(), "5 轮收敛失败，父节点未找到");
+            }
         }
     }
 

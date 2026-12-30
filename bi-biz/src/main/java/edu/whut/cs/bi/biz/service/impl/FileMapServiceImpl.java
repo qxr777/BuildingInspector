@@ -81,7 +81,7 @@ public class FileMapServiceImpl implements IFileMapService {
     @Value("${oss.v2-attachment.use-internal-endpoint:true}")
     private boolean ossUseInternalEndpoint;
 
-    @Value("${oss.v2-attachment.bucket-name:bi-upload-large}")
+    @Value("${oss.v2-attachment.bucket-name:}")
     private String ossBucketName;
 
     @Value("${oss.v2-attachment.public-url-prefix:}")
@@ -712,6 +712,9 @@ public class FileMapServiceImpl implements IFileMapService {
         String host = schemeIdx >= 0 ? ep.substring(schemeIdx + 3) : ep;
         while (host.endsWith("/")) {
             host = host.substring(0, host.length() - 1);
+        }
+        if (StringUtils.isBlank(ossBucketName)) {
+            throw new IllegalStateException("OSS V2 bucket-name 未配置，请检查 oss.v2-attachment.bucket-name");
         }
         return scheme + ossBucketName.trim() + "." + host + "/" + objectKey;
     }

@@ -64,7 +64,7 @@ public class OssV2AttachmentService {
     @Value("${oss.v2-attachment.use-internal-endpoint:true}")
     private boolean useInternalEndpoint;
 
-    @Value("${oss.v2-attachment.bucket-name:bi-upload-large}")
+    @Value("${oss.v2-attachment.bucket-name:}")
     private String bucketName;
 
     @Value("${oss.v2-attachment.object-prefix:v2-attachment/}")
