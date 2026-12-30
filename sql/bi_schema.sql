@@ -11,11 +11,57 @@
  Target Server Version : 80042 (8.0.42)
  File Encoding         : 65001
 
- Date: 07/10/2026 15:50:03
+ Date: 30/12/2026 16:06:21
 */
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
+
+-- ----------------------------
+-- Table structure for bak_20261116_bi_disease
+-- ----------------------------
+DROP TABLE IF EXISTS `bak_20261116_bi_disease`;
+CREATE TABLE `bak_20261116_bi_disease` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '病害ID',
+  `position` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '病害位置',
+  `position_number` int DEFAULT NULL COMMENT '病害位置序号 （例：第5侧翼）',
+  `type` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '病害类型',
+  `disease_type_id` bigint DEFAULT NULL COMMENT '病害类型id',
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci COMMENT '病害描述',
+  `level` int DEFAULT NULL COMMENT '病害等级',
+  `quantity` int DEFAULT NULL COMMENT '病害数量',
+  `units` varchar(10) DEFAULT NULL COMMENT '单位',
+  `nature` varchar(16) DEFAULT '结构病害' COMMENT '病害性质 （结构病害 / 非结构病害）',
+  `cause` text COMMENT '病害成因',
+  `repair_recommendation` text COMMENT '维修建议',
+  `detection_method` varchar(32) DEFAULT NULL COMMENT '检测方法 (人工、无人机、爬索机器人）',
+  `participate_assess` char(1) DEFAULT '1' COMMENT '是否参与评定 （0是 1否)',
+  `crack_type` varchar(16) DEFAULT NULL COMMENT '裂缝特征 (纵向、横向、斜向、L型、U型）',
+  `development_trend` varchar(16) DEFAULT NULL COMMENT '发展趋势 （稳定、发展、新增、已维修、部分维修、未找到)',
+  `project_id` bigint DEFAULT NULL COMMENT '关联项目ID',
+  `bi_object_id` bigint DEFAULT NULL COMMENT '关联对象ID',
+  `building_id` bigint DEFAULT NULL COMMENT '关联建筑ID',
+  `component_id` bigint DEFAULT NULL COMMENT '构件ID',
+  `bi_object_name` varchar(255) DEFAULT NULL COMMENT '构件名称',
+  `deduct_points` int DEFAULT NULL COMMENT '构件扣分',
+  `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '备注',
+  `create_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '创建者',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `commit_type` int DEFAULT NULL COMMENT '0不变 1的话localid有重复的删除后新增，没值直接新增 2直接删除',
+  `local_id` bigint DEFAULT NULL COMMENT 'app用来标识病害UUID',
+  `attachment_count` int DEFAULT '0' COMMENT '附件数量',
+  `task_Id` bigint DEFAULT NULL COMMENT '关联任务ID',
+  `img_no_exp` varchar(1024) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '照片编号',
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_project_id` (`project_id`) USING BTREE,
+  KEY `idx_bi_object_id` (`bi_object_id`) USING BTREE,
+  KEY `idx_building_id` (`building_id`) USING BTREE,
+  KEY `bi_disease_component_id_index` (`component_id`) USING BTREE,
+  KEY `bi_disease_disease_type_id_index` (`disease_type_id`) USING BTREE,
+  KEY `idx_task_id` (`task_Id`) USING BTREE
+) ENGINE=InnoDB AUTO_INCREMENT=765214 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='病害表';
 
 -- ----------------------------
 -- Table structure for bi_app_package
@@ -37,7 +83,7 @@ CREATE TABLE `bi_app_package` (
   PRIMARY KEY (`id`),
   KEY `idx_bi_app_package_publish` (`is_publish`,`del_flag`),
   KEY `idx_bi_app_package_minio` (`minio_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=24 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='移动端安装包';
+) ENGINE=InnoDB AUTO_INCREMENT=27 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='移动端安装包';
 
 -- ----------------------------
 -- Table structure for bi_attachment
@@ -55,13 +101,11 @@ CREATE TABLE `bi_attachment` (
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `thumb_minio_id` bigint DEFAULT NULL COMMENT '缩略图ID',
-  `offline_uuid` varchar(64) DEFAULT NULL COMMENT '离线多媒体记录外标(UUID)',
-  `offline_subject_uuid` varchar(64) DEFAULT NULL COMMENT '被挂载主体(病害等)的offline_uuid',
-  `is_offline_data` tinyint(1) DEFAULT NULL COMMENT '0=云端,1=离线生成',
-  `offline_deleted` tinyint(1) DEFAULT NULL COMMENT '0=正常,1=已删除',
   PRIMARY KEY (`id`) USING BTREE,
-  KEY `idx_subject_id` (`subject_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=597108 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='附件表';
+  KEY `idx_subject_id` (`subject_id`) USING BTREE,
+  KEY `idx_minio_id` (`minio_id`),
+  KEY `idx_thumb_minio_id` (`thumb_minio_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=835833 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='附件表';
 
 -- ----------------------------
 -- Table structure for bi_building
@@ -89,13 +133,10 @@ CREATE TABLE `bi_building` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `offline_uuid` varchar(64) DEFAULT NULL COMMENT '离线记录唯一标识(UUID)',
-  `new_root_object_id` bigint DEFAULT NULL COMMENT '新规范object树根节点ID(桥跨评定单元,node_type=UNIT),旧规范建筑为NULL',
   PRIMARY KEY (`id`) USING BTREE,
   KEY `idx_root_object_id` (`root_object_id`) USING BTREE,
-  KEY `idx_root_property_id` (`root_property_id`) USING BTREE,
-  KEY `idx_new_root_object_id` (`new_root_object_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=18785 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='建筑表';
+  KEY `idx_root_property_id` (`root_property_id`) USING BTREE
+) ENGINE=InnoDB AUTO_INCREMENT=21275 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='建筑表';
 
 -- ----------------------------
 -- Table structure for bi_component
@@ -113,14 +154,10 @@ CREATE TABLE `bi_component` (
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `status` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '构件状态',
   `del_flag` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '0' COMMENT '删除状态',
-  `offline_uuid` varchar(64) DEFAULT NULL COMMENT '离线记录唯一标识(UUID)',
-  `object_uuid` varchar(64) DEFAULT NULL COMMENT '关联结构物(部件)的offline_uuid',
-  `is_offline_data` tinyint(1) DEFAULT NULL COMMENT '0=云端,1=离线生成',
-  `offline_deleted` tinyint(1) DEFAULT NULL COMMENT '0=正常,1=已删除',
   PRIMARY KEY (`id`) USING BTREE,
   KEY `idx_bi_object_id` (`bi_object_id`) USING BTREE,
   KEY `idx_name` (`name`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=351792 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='构件表';
+) ENGINE=InnoDB AUTO_INCREMENT=461389 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='构件表';
 
 -- ----------------------------
 -- Table structure for bi_condition
@@ -139,8 +176,9 @@ CREATE TABLE `bi_condition` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=118136 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC;
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_eval_obj` (`bi_evaluation_id`,`bi_object_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=189368 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC;
 
 -- ----------------------------
 -- Table structure for bi_device
@@ -198,13 +236,6 @@ CREATE TABLE `bi_disease` (
   `attachment_count` int DEFAULT '0' COMMENT '附件数量',
   `task_Id` bigint DEFAULT NULL COMMENT '关联任务ID',
   `img_no_exp` varchar(1024) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '照片编号',
-  `offline_uuid` varchar(64) DEFAULT NULL COMMENT '离线记录唯一标识(UUID)',
-  `building_uuid` varchar(64) DEFAULT NULL COMMENT '关联桥梁的offline_uuid(离线包出包链使用)',
-  `object_uuid` varchar(64) DEFAULT NULL COMMENT '关联结构物(部件)的offline_uuid',
-  `component_uuid` varchar(64) DEFAULT NULL COMMENT '关联构件的offline_uuid',
-  `is_offline_data` tinyint(1) DEFAULT NULL COMMENT '0=云端,1=离线生成',
-  `offline_deleted` tinyint(1) DEFAULT NULL COMMENT '0=正常,1=已删除',
-  `element_uuid` varchar(64) DEFAULT NULL COMMENT '关联构件(新链bi_element)的offline_uuid',
   PRIMARY KEY (`id`) USING BTREE,
   KEY `idx_project_id` (`project_id`) USING BTREE,
   KEY `idx_bi_object_id` (`bi_object_id`) USING BTREE,
@@ -212,7 +243,31 @@ CREATE TABLE `bi_disease` (
   KEY `bi_disease_component_id_index` (`component_id`) USING BTREE,
   KEY `bi_disease_disease_type_id_index` (`disease_type_id`) USING BTREE,
   KEY `idx_task_id` (`task_Id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=577406 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='病害表';
+) ENGINE=InnoDB AUTO_INCREMENT=792971 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='病害表';
+
+-- ----------------------------
+-- Table structure for bi_disease_copy_250_311
+-- ----------------------------
+DROP TABLE IF EXISTS `bi_disease_copy_250_311`;
+CREATE TABLE `bi_disease_copy_250_311` (
+  `src_id` bigint NOT NULL,
+  `new_id` bigint NOT NULL,
+  `copied_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`src_id`),
+  UNIQUE KEY `uk_new_id` (`new_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- ----------------------------
+-- Table structure for bi_disease_copy_278_311
+-- ----------------------------
+DROP TABLE IF EXISTS `bi_disease_copy_278_311`;
+CREATE TABLE `bi_disease_copy_278_311` (
+  `src_id` bigint NOT NULL,
+  `new_id` bigint NOT NULL,
+  `copied_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`src_id`),
+  UNIQUE KEY `uk_new_id` (`new_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- ----------------------------
 -- Table structure for bi_disease_detail
@@ -257,13 +312,9 @@ CREATE TABLE `bi_disease_detail` (
   `angle_range_start` decimal(12,2) DEFAULT NULL COMMENT '角度范围起点',
   `angle_range_end` decimal(12,2) DEFAULT NULL COMMENT '角度范围终点',
   `other` varchar(128) DEFAULT NULL COMMENT ' 其他（暂时不知道用法）',
-  `offline_uuid` varchar(64) DEFAULT NULL COMMENT '离线记录唯一标识(UUID)',
-  `disease_uuid` varchar(64) DEFAULT NULL COMMENT '关联病害的offline_uuid',
-  `is_offline_data` tinyint(1) DEFAULT NULL COMMENT '0=云端,1=离线生成',
-  `offline_deleted` tinyint(1) DEFAULT NULL COMMENT '0=正常,1=已删除',
   PRIMARY KEY (`id`),
   KEY `bi_disease_detail_disease_id_index` (`disease_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=659395 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='病害详情';
+) ENGINE=InnoDB AUTO_INCREMENT=914935 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='病害详情';
 
 -- ----------------------------
 -- Table structure for bi_disease_scale
@@ -281,14 +332,9 @@ CREATE TABLE `bi_disease_scale` (
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '更新时间',
   `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '备注',
-  `std_version` varchar(32) DEFAULT NULL COMMENT '所属标准版本;NULL视同旧标准H21-2011',
-  `metric_key` varchar(32) DEFAULT NULL COMMENT '阈值度量键(如crack_width/depth/area_ratio)',
-  `value_lower` decimal(12,3) DEFAULT NULL COMMENT '结构化区间下界(含)',
-  `value_upper` decimal(12,3) DEFAULT NULL COMMENT '结构化区间上界(含)',
-  `unit` varchar(16) DEFAULT NULL COMMENT '度量单位(如mm)',
   PRIMARY KEY (`id`) USING BTREE,
   KEY `bi_disease_scale_type_code_index` (`type_code`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=1776 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='病害标度';
+) ENGINE=InnoDB AUTO_INCREMENT=1009 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='病害标度';
 
 -- ----------------------------
 -- Table structure for bi_disease_type
@@ -309,10 +355,9 @@ CREATE TABLE `bi_disease_type` (
   `select_column` int DEFAULT NULL COMMENT '病害定量数据需要显示的字段',
   `threshold` int DEFAULT '10' COMMENT '病害合并阈值',
   `group_name` varchar(100) DEFAULT NULL COMMENT 'H21 父病害',
-  `std_version` varchar(32) DEFAULT NULL COMMENT '所属标准版本:5230-2026/H21-2011;NULL视同旧标准H21-2011',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE KEY `uk_disease_type_code_ver` (`code`,`std_version`)
-) ENGINE=InnoDB AUTO_INCREMENT=822 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='病害类型';
+  UNIQUE KEY `bi_disease_type_code_uindex` (`code`) USING BTREE
+) ENGINE=InnoDB AUTO_INCREMENT=520 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='病害类型';
 
 -- ----------------------------
 -- Table structure for bi_evaluation
@@ -338,8 +383,9 @@ CREATE TABLE `bi_evaluation` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=5201 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC;
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_task_id` (`task_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=8247 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC;
 
 -- ----------------------------
 -- Table structure for bi_file_map
@@ -354,20 +400,7 @@ CREATE TABLE `bi_file_map` (
   `updateTime` datetime DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
   `fileType` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=1140768 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC;
-
--- ----------------------------
--- Table structure for bi_id_mapping
--- ----------------------------
-DROP TABLE IF EXISTS `bi_id_mapping`;
-CREATE TABLE `bi_id_mapping` (
-  `table_name` varchar(64) NOT NULL COMMENT '数据流经实体映射的基础表名',
-  `offline_uuid` varchar(64) NOT NULL COMMENT '移动端或中间层分配的离线主键UUID',
-  `server_id` bigint NOT NULL COMMENT '服务端入库后的真实物理主键ID',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '该映射关系的绑定时间',
-  PRIMARY KEY (`table_name`,`offline_uuid`),
-  KEY `idx_server_id` (`server_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='离线数据上行树状拓扑重解 ID 映射图';
+) ENGINE=InnoDB AUTO_INCREMENT=1610631 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC;
 
 -- ----------------------------
 -- Table structure for bi_object
@@ -397,19 +430,9 @@ CREATE TABLE `bi_object` (
   `template_object_id` bigint DEFAULT NULL COMMENT '模版部件id',
   `count` int DEFAULT '0' COMMENT '该部件的构件数量',
   `props` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci COMMENT '附件属性',
-  `node_type` varchar(16) DEFAULT NULL COMMENT '节点类型:ROOT/UNIT/SPAN/LAYER/PART/LEAF(结构对象末端)/LEGACY(旧数据占位,由代码层兜底)',
-  `span_no` int DEFAULT NULL COMMENT '跨号,从1起;仅SPAN及跨下节点有效,其余NULL',
-  `bridge_type` varchar(16) DEFAULT NULL COMMENT '桥型代码(附录B B01~B21),UNIT级绑定,SPAN继承',
-  `gamma` decimal(6,4) DEFAULT NULL COMMENT '结构层影响系数γ(附录B,含0.42/0.38非整值)',
-  `omega` int DEFAULT NULL COMMENT '部件权重ω(附录B,0~100整数,与旧weight隔离)',
-  `props_json` text COMMENT '扩展属性JSON(共用墩/全桥性构件/待确认等标记);独立于旧props(附件属性)列',
-  `offline_uuid` varchar(64) DEFAULT NULL COMMENT '离线UUID-4,同步唯一标识',
-  `parent_uuid` varchar(64) DEFAULT NULL COMMENT '父节点offline_uuid(离线树父子引用统一用UUID)',
-  `is_offline_data` tinyint(1) DEFAULT NULL COMMENT '0=云端/下发,1=离线生成(可空走INSTANT,默认值由代码层兜底)',
-  `offline_deleted` tinyint(1) DEFAULT NULL COMMENT '0=正常,1=已删除(可空走INSTANT)',
   PRIMARY KEY (`id`) USING BTREE,
   KEY `idx_parent_id` (`parent_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=5114639 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='BI对象表';
+) ENGINE=InnoDB AUTO_INCREMENT=5858001 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='BI对象表';
 
 -- ----------------------------
 -- Table structure for bi_package
@@ -423,7 +446,7 @@ CREATE TABLE `bi_package` (
   `minio_id` bigint DEFAULT NULL,
   `package_size` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_zh_0900_as_cs DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=212 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs;
+) ENGINE=InnoDB AUTO_INCREMENT=225 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs;
 
 -- ----------------------------
 -- Table structure for bi_project
@@ -446,11 +469,10 @@ CREATE TABLE `bi_project` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `std_version` varchar(32) DEFAULT NULL COMMENT '规范版本:5230-2026(新)/H21-2011(旧),NULL视同旧规范',
   PRIMARY KEY (`id`) USING BTREE,
   KEY `idx_dept_id` (`dept_id`) USING BTREE,
   KEY `idx_owener_dept_id` (`owner_dept_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=308 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='项目表';
+) ENGINE=InnoDB AUTO_INCREMENT=337 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='项目表';
 
 -- ----------------------------
 -- Table structure for bi_project_building
@@ -478,7 +500,7 @@ CREATE TABLE `bi_project_device` (
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE KEY `uk_project_device` (`project_id`,`device_id`) USING BTREE,
   KEY `idx_device_id` (`device_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=56 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='项目设备关联表';
+) ENGINE=InnoDB AUTO_INCREMENT=68 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='项目设备关联表';
 
 -- ----------------------------
 -- Table structure for bi_project_standard
@@ -508,7 +530,7 @@ CREATE TABLE `bi_project_user` (
   KEY `bi_project_user_project_id_index` (`project_id`) USING BTREE,
   KEY `bi_project_user_role_project_id_index` (`role`,`project_id`) USING BTREE,
   KEY `bi_project_user_user_id_index` (`user_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=3910 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='项目用户关联表';
+) ENGINE=InnoDB AUTO_INCREMENT=5229 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='项目用户关联表';
 
 -- ----------------------------
 -- Table structure for bi_property
@@ -526,8 +548,9 @@ CREATE TABLE `bi_property` (
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`) USING BTREE,
-  KEY `idx_parent_id` (`parent_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=1221907 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='属性表';
+  KEY `idx_parent_id` (`parent_id`) USING BTREE,
+  KEY `idx_name_parent` (`name`(32),`parent_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=1859069 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='属性表';
 
 -- ----------------------------
 -- Table structure for bi_report
@@ -541,7 +564,7 @@ CREATE TABLE `bi_report` (
   `approver_id` bigint DEFAULT NULL,
   `report_template_id` bigint DEFAULT NULL,
   `project_id` bigint DEFAULT NULL,
-  `task_Ids` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_zh_0900_as_cs DEFAULT NULL,
+  `task_Ids` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_zh_0900_as_cs DEFAULT NULL,
   `flag` int DEFAULT NULL,
   `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT NULL COMMENT '备注',
   `create_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '创建者',
@@ -550,7 +573,7 @@ CREATE TABLE `bi_report` (
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `minio_id` bigint DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1851 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs;
+) ENGINE=InnoDB AUTO_INCREMENT=3418 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs;
 
 -- ----------------------------
 -- Table structure for bi_report_data
@@ -569,7 +592,7 @@ CREATE TABLE `bi_report_data` (
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=1766 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs;
+) ENGINE=InnoDB AUTO_INCREMENT=19943 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs;
 
 -- ----------------------------
 -- Table structure for bi_report_template
@@ -605,59 +628,9 @@ CREATE TABLE `bi_score` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  PRIMARY KEY (`id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=279555 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC;
-
--- ----------------------------
--- Table structure for bi_span_component_part
--- ----------------------------
-DROP TABLE IF EXISTS `bi_span_component_part`;
-CREATE TABLE `bi_span_component_part` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `component_id` bigint NOT NULL COMMENT '构件ID(bi_component.id)',
-  `span_id` bigint NOT NULL COMMENT '桥跨节点ID(bi_object.id, node_type=SPAN)',
-  `part_id` bigint NOT NULL COMMENT '该构件在此跨内所属部件节点ID(bi_object.id, node_type=PART)',
-  `component_uuid` varchar(64) DEFAULT NULL COMMENT '构件离线UUID(bi_component.offline_uuid)',
-  `span_uuid` varchar(64) DEFAULT NULL COMMENT '桥跨离线UUID(bi_object.offline_uuid, node_type=SPAN)',
-  `part_uuid` varchar(64) DEFAULT NULL COMMENT '部件离线UUID(bi_object.offline_uuid, node_type=PART)',
-  `is_shared` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否共用构件(相邻跨均计入,1=共用)',
-  `offline_uuid` varchar(64) DEFAULT NULL COMMENT '离线记录唯一标识(UUID)',
-  `is_offline_data` tinyint(1) NOT NULL DEFAULT '0' COMMENT '0=云端,1=离线生成',
-  `offline_deleted` tinyint(1) NOT NULL DEFAULT '0' COMMENT '0=正常,1=已删除',
-  `create_by` varchar(64) DEFAULT '' COMMENT '创建者',
-  `create_time` datetime DEFAULT NULL COMMENT '创建时间',
-  `update_by` varchar(64) DEFAULT '' COMMENT '更新者',
-  `update_time` datetime DEFAULT NULL COMMENT '更新时间',
-  `remark` varchar(500) DEFAULT NULL COMMENT '备注',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_component_span_part` (`component_id`,`span_id`,`part_id`),
-  KEY `idx_span` (`span_id`),
-  KEY `idx_component` (`component_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='构件-桥跨-部件映射(共用构件跨级部件锚定,服务BSCI评定)';
-
--- ----------------------------
--- Table structure for bi_span_evaluation
--- ----------------------------
-DROP TABLE IF EXISTS `bi_span_evaluation`;
-CREATE TABLE `bi_span_evaluation` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `span_id` bigint NOT NULL COMMENT '桥跨节点ID(bi_object.id)',
-  `task_id` bigint DEFAULT NULL COMMENT '关联检测任务',
-  `bridge_type` varchar(16) DEFAULT NULL COMMENT '桥型代码',
-  `bsci` decimal(8,4) DEFAULT NULL COMMENT '桥跨技术状况指数BSCI',
-  `span_level` int DEFAULT NULL COMMENT '桥跨等级(1~5)',
-  `edi_score` decimal(8,4) DEFAULT NULL COMMENT 'EDI 分项',
-  `efi_score` decimal(8,4) DEFAULT NULL COMMENT 'EFI 分项',
-  `eai_score` decimal(8,4) DEFAULT NULL COMMENT 'EAI 分项',
-  `std_version` varchar(16) NOT NULL DEFAULT '5230-2026' COMMENT '评定标准版本',
-  `create_by` varchar(64) DEFAULT '' COMMENT '创建者',
-  `create_time` datetime DEFAULT NULL COMMENT '创建时间',
-  `update_by` varchar(64) DEFAULT '' COMMENT '更新者',
-  `update_time` datetime DEFAULT NULL COMMENT '更新时间',
-  `remark` varchar(500) DEFAULT NULL COMMENT '备注',
-  PRIMARY KEY (`id`),
-  KEY `idx_span_task` (`span_id`,`task_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='桥跨技术状况评定(新标准JTG/T 5230-2026)';
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_condition_id` (`condition_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=834894 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC;
 
 -- ----------------------------
 -- Table structure for bi_standard
@@ -680,24 +653,6 @@ CREATE TABLE `bi_standard` (
 ) ENGINE=InnoDB AUTO_INCREMENT=18 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='标准表';
 
 -- ----------------------------
--- Table structure for bi_sync_log
--- ----------------------------
-DROP TABLE IF EXISTS `bi_sync_log`;
-CREATE TABLE `bi_sync_log` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '审计账本ID',
-  `sync_uuid` varchar(64) DEFAULT NULL COMMENT '同步批次UUID',
-  `user_id` bigint DEFAULT NULL COMMENT '操作人ID',
-  `status` int DEFAULT '0' COMMENT '状态: 0=进行中, 1=成功, 2=失败',
-  `client_info` varchar(255) DEFAULT NULL COMMENT '客户端信息(App版本,设备号等)',
-  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '同步日志记录时间',
-  `finish_time` datetime DEFAULT NULL COMMENT '同步完成时间',
-  `remark` text COMMENT '同步详细结果/错误备注',
-  PRIMARY KEY (`id`),
-  KEY `idx_sync_uuid` (`sync_uuid`),
-  KEY `idx_user_id` (`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='离线数据同步审计日志表';
-
--- ----------------------------
 -- Table structure for bi_task
 -- ----------------------------
 DROP TABLE IF EXISTS `bi_task`;
@@ -713,11 +668,10 @@ CREATE TABLE `bi_task` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-  `std_version` varchar(32) DEFAULT NULL COMMENT '规范版本:5230-2026(新)/H21-2011(旧),NULL视同旧规范',
   PRIMARY KEY (`id`) USING BTREE,
   KEY `idx_building_id` (`building_id`) USING BTREE,
   KEY `idx_project_id` (`project_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=17738 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='任务表';
+) ENGINE=InnoDB AUTO_INCREMENT=20310 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='任务表';
 
 -- ----------------------------
 -- Table structure for bi_task_sheets
@@ -730,7 +684,7 @@ CREATE TABLE `bi_task_sheets` (
   `type` char(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_zh_0900_as_cs NOT NULL,
   `building_id` int NOT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=339 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs;
+) ENGINE=InnoDB AUTO_INCREMENT=2244 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs;
 
 -- ----------------------------
 -- Table structure for bi_task_user
@@ -765,16 +719,9 @@ CREATE TABLE `bi_template_object` (
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   `weight` decimal(10,4) DEFAULT NULL COMMENT '表示部件的标准H21中的权重该属性使用BigDecimal类型来存储权重值，以确保高精度的计算和表示。',
   `props` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci COMMENT '附件属性',
-  `impact_factor` decimal(10,4) DEFAULT NULL COMMENT '旧标准影响系数Ƴ(历史兼容)',
-  `category_i` varchar(50) DEFAULT NULL COMMENT '类别(i)',
-  `gamma` decimal(6,4) DEFAULT NULL COMMENT '结构层影响系数γ(附录B按桥型,与bi_object.gamma对齐)',
-  `omega` int DEFAULT NULL COMMENT '部件权重ω(附录B,0~100整数,与bi_object.omega对齐)',
-  `std_version` varchar(32) DEFAULT NULL COMMENT '所属标准版本;NULL视同旧标准H21-2011',
-  `node_code` varchar(64) DEFAULT NULL COMMENT '版本内自然键(版本内唯一)',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE KEY `uk_template_nodecode_ver` (`node_code`,`std_version`),
   KEY `idx_del_flag_parent_id_order_num` (`del_flag`,`parent_id`,`order_num`)
-) ENGINE=InnoDB AUTO_INCREMENT=16485 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='bi对象模版';
+) ENGINE=InnoDB AUTO_INCREMENT=16354 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci ROW_FORMAT=DYNAMIC COMMENT='bi对象模版';
 
 -- ----------------------------
 -- Table structure for bi_template_object_disease_type
@@ -788,7 +735,7 @@ CREATE TABLE `bi_template_object_disease_type` (
   PRIMARY KEY (`id`),
   KEY `bi_templateObject_diseaseType_disease_type_id_index` (`disease_type_id`),
   KEY `bi_templateObject_diseaseType_template_object_id_index` (`template_object_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=8995 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='桥梁模板对象和病害类型关联表';
+) ENGINE=InnoDB AUTO_INCREMENT=7518 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='桥梁模板对象和病害类型关联表';
 
 -- ----------------------------
 -- Table structure for bi_template_variable
@@ -825,37 +772,6 @@ CREATE TABLE `bi_user_certificate` (
   PRIMARY KEY (`id`),
   KEY `bi_user_certificate_user_id_index` (`user_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_zh_0900_as_cs COMMENT='用户证书';
-
--- ----------------------------
--- Table structure for bi_user_sqlite
--- ----------------------------
-DROP TABLE IF EXISTS `bi_user_sqlite`;
-CREATE TABLE `bi_user_sqlite` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `user_id` bigint DEFAULT NULL COMMENT '用户ID',
-  `minio_id` bigint DEFAULT NULL COMMENT 'SQLite文件MinIO ID',
-  `package_time` datetime DEFAULT NULL COMMENT '打包时间',
-  `update_time` datetime DEFAULT NULL COMMENT '更新时间',
-  `package_size` varchar(32) DEFAULT NULL COMMENT '包大小(展示文本,如128 KB)',
-  `del_flag` char(1) NOT NULL DEFAULT '0' COMMENT '删除标志(0存在 2删除)',
-  `create_time` datetime DEFAULT NULL COMMENT '创建时间',
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_user_sqlite_user_id` (`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户SQLite文件引用';
-
--- ----------------------------
--- Table structure for bi_building_package
--- ----------------------------
-DROP TABLE IF EXISTS `bi_building_package`;
-CREATE TABLE `bi_building_package` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `building_id` bigint DEFAULT NULL COMMENT '桥梁ID',
-  `minio_id` bigint DEFAULT NULL COMMENT 'ZIP文件MinIO ID(bi_file_map.id)',
-  `package_time` datetime DEFAULT NULL COMMENT '打包时间',
-  `package_size` varchar(32) DEFAULT NULL COMMENT '包大小(展示文本,如0.5MB)',
-  PRIMARY KEY (`id`) USING BTREE,
-  KEY `idx_building_package_building_id` (`building_id`) USING BTREE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='单桥病害附件包引用';
 
 -- ----------------------------
 -- Table structure for bi_user_title
@@ -1456,7 +1372,7 @@ CREATE TABLE `sys_dept` (
   `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '' COMMENT '更新者',
   `update_time` datetime DEFAULT NULL COMMENT '更新时间',
   PRIMARY KEY (`dept_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=141 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='部门表';
+) ENGINE=InnoDB AUTO_INCREMENT=143 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='部门表';
 
 -- ----------------------------
 -- Table structure for sys_dict_data
@@ -1478,7 +1394,7 @@ CREATE TABLE `sys_dict_data` (
   `update_time` datetime DEFAULT NULL COMMENT '更新时间',
   `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
   PRIMARY KEY (`dict_code`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=644 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='字典数据表';
+) ENGINE=InnoDB AUTO_INCREMENT=647 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='字典数据表';
 
 -- ----------------------------
 -- Table structure for sys_dict_type
@@ -1533,7 +1449,7 @@ CREATE TABLE `sys_job_log` (
   `exception_info` varchar(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '' COMMENT '异常信息',
   `create_time` datetime DEFAULT NULL COMMENT '创建时间',
   PRIMARY KEY (`job_log_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=139102 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='定时任务调度日志表';
+) ENGINE=InnoDB AUTO_INCREMENT=141560 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='定时任务调度日志表';
 
 -- ----------------------------
 -- Table structure for sys_logininfor
@@ -1550,7 +1466,7 @@ CREATE TABLE `sys_logininfor` (
   `msg` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT '' COMMENT '提示消息',
   `login_time` datetime DEFAULT NULL COMMENT '访问时间',
   PRIMARY KEY (`info_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=14260 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='系统访问记录';
+) ENGINE=InnoDB AUTO_INCREMENT=18413 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='系统访问记录';
 
 -- ----------------------------
 -- Table structure for sys_menu
@@ -1617,7 +1533,7 @@ CREATE TABLE `sys_oper_log` (
   `oper_time` datetime DEFAULT NULL COMMENT '操作时间',
   `cost_time` bigint DEFAULT NULL COMMENT '消耗时间',
   PRIMARY KEY (`oper_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=215057 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='操作日志记录';
+) ENGINE=InnoDB AUTO_INCREMENT=332043 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='操作日志记录';
 
 -- ----------------------------
 -- Table structure for sys_post
@@ -1704,7 +1620,7 @@ CREATE TABLE `sys_user` (
   `update_time` datetime DEFAULT NULL COMMENT '更新时间',
   `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
   PRIMARY KEY (`user_id`) USING BTREE
-) ENGINE=InnoDB AUTO_INCREMENT=213 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='用户信息表';
+) ENGINE=InnoDB AUTO_INCREMENT=227 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='用户信息表';
 
 -- ----------------------------
 -- Table structure for sys_user_online
@@ -1744,5 +1660,154 @@ CREATE TABLE `sys_user_role` (
   `role_id` bigint NOT NULL COMMENT '角色ID',
   PRIMARY KEY (`user_id`,`role_id`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='用户和角色关联表';
+
+-- ----------------------------
+-- Procedure structure for move_shishou_i_class_inspection
+-- ----------------------------
+DROP PROCEDURE IF EXISTS `move_shishou_i_class_inspection`;
+delimiter ;;
+CREATE PROCEDURE `move_shishou_i_class_inspection`()
+BEGIN
+    DECLARE src_project_id BIGINT;
+    DECLARE dst_project_id BIGINT;
+    DECLARE pair_count INT DEFAULT 0;
+    DECLARE bridge_count INT DEFAULT 0;
+    DECLARE existing_count INT DEFAULT 0;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    SELECT id INTO src_project_id
+    FROM bi_project
+    WHERE name = 'YHJC-1标段江汉片区2026年高速桥梁定期检查-枣石高速（石首桥段）（II类桥梁）';
+    SELECT id INTO dst_project_id
+    FROM bi_project
+    WHERE name = 'YHJC-1标段江汉片区2026年高速桥梁定期检查-枣石高速（石首桥段）（I类桥梁）';
+
+    IF src_project_id IS NULL OR dst_project_id IS NULL THEN
+        SET @move_err = CONCAT('没有按名称找到项目：',
+            IF(src_project_id IS NULL, 'II类', ''),
+            IF(src_project_id IS NULL AND dst_project_id IS NULL, '、', ''),
+            IF(dst_project_id IS NULL, 'I类', ''));
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @move_err;
+    END IF;
+
+    DROP TEMPORARY TABLE IF EXISTS tmp_bridge_task;
+    CREATE TEMPORARY TABLE tmp_bridge_task (
+        bridge_name VARCHAR(200) NOT NULL,
+        building_id BIGINT NOT NULL,
+        src_task_id BIGINT NOT NULL,
+        dst_task_id BIGINT NOT NULL,
+        src_type INT NULL
+    );
+
+    INSERT INTO tmp_bridge_task (bridge_name, building_id, src_task_id, dst_task_id, src_type)
+    SELECT b.name, b.id, src.id, dst.id, src.type
+    FROM bi_building b
+    JOIN bi_task src ON src.building_id = b.id AND src.project_id = src_project_id AND src.del_flag = '0'
+    JOIN bi_task dst ON dst.building_id = b.id AND dst.project_id = dst_project_id AND dst.del_flag = '0'
+    WHERE b.name IN (
+        '石首东互通南干堤特大桥引桥左幅',
+        '石首东互通南干堤特大桥主桥左幅',
+        '石首东互通南干堤特大桥主桥右幅',
+        '石首东互通南干堤特大桥引桥右幅'
+    );
+
+    SELECT COUNT(*) INTO pair_count FROM tmp_bridge_task;
+    SELECT COUNT(DISTINCT building_id) INTO bridge_count FROM tmp_bridge_task;
+    IF pair_count <> 4 OR bridge_count <> 4 THEN
+        SELECT GROUP_CONCAT(CONCAT(short_name, '缺') ORDER BY short_name SEPARATOR '；')
+        INTO @move_missing
+        FROM (
+            SELECT '引桥左幅' AS short_name
+            UNION ALL SELECT '主桥左幅'
+            UNION ALL SELECT '主桥右幅'
+            UNION ALL SELECT '引桥右幅'
+        ) expected
+        WHERE NOT EXISTS (
+            SELECT 1 FROM tmp_bridge_task t
+            WHERE t.bridge_name = CONCAT('石首东互通南干堤特大桥', expected.short_name)
+        );
+
+        SELECT GROUP_CONCAT(CONCAT(short_name, pair_rows, '对任务') ORDER BY short_name SEPARATOR '；')
+        INTO @move_dup
+        FROM (
+            SELECT REPLACE(bridge_name, '石首东互通南干堤特大桥', '') AS short_name,
+                   COUNT(*) AS pair_rows
+            FROM tmp_bridge_task
+            GROUP BY bridge_name, building_id
+            HAVING COUNT(*) > 1
+        ) dup_task;
+
+        SET @move_err = LEFT(CONCAT('任务对不上，停止改挂。找到', pair_count, '对/', bridge_count, '座桥',
+            IF(@move_missing IS NULL OR @move_missing = '', '', CONCAT('。缺少：', @move_missing)),
+            IF(@move_dup IS NULL OR @move_dup = '', '', CONCAT('。重复：', @move_dup))), 128);
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @move_err;
+    END IF;
+
+    SELECT COUNT(*) INTO existing_count
+    FROM bi_disease d
+    JOIN tmp_bridge_task t ON t.dst_task_id = d.task_Id AND d.project_id = dst_project_id;
+    IF existing_count > 0 THEN
+        SELECT GROUP_CONCAT(
+                   CONCAT(REPLACE(t.bridge_name, '石首东互通南干堤特大桥', ''),
+                          '#', t.dst_task_id, '=',
+                          (SELECT COUNT(*) FROM bi_disease d
+                           WHERE d.task_Id = t.dst_task_id AND d.project_id = dst_project_id))
+                   ORDER BY t.bridge_name SEPARATOR '；')
+        INTO @move_detail
+        FROM tmp_bridge_task t
+        WHERE EXISTS (
+            SELECT 1 FROM bi_disease d
+            WHERE d.task_Id = t.dst_task_id AND d.project_id = dst_project_id
+        );
+        SET @move_err = LEFT(CONCAT('停止改挂，I类当前任务已有病害：', IFNULL(@move_detail, '')), 128);
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = @move_err;
+    END IF;
+
+    START TRANSACTION;
+
+    UPDATE bi_disease d
+    JOIN tmp_bridge_task t ON d.task_Id = t.src_task_id AND d.project_id = src_project_id
+    SET d.project_id = dst_project_id,
+        d.task_Id = t.dst_task_id;
+
+    UPDATE bi_evaluation e
+    JOIN tmp_bridge_task t ON e.task_id = t.src_task_id
+    SET e.task_id = t.dst_task_id;
+
+    UPDATE bi_task_sheets s
+    JOIN tmp_bridge_task t ON s.task_id = t.src_task_id
+    SET s.task_id = t.dst_task_id;
+
+    UPDATE bi_task_user u
+    JOIN tmp_bridge_task t ON u.task_id = t.src_task_id
+    SET u.task_id = t.dst_task_id;
+
+    UPDATE bi_task dst
+    JOIN tmp_bridge_task t ON dst.id = t.dst_task_id
+    SET dst.type = t.src_type;
+
+    UPDATE bi_task src
+    JOIN tmp_bridge_task t ON src.id = t.src_task_id
+    SET src.type = 0;
+
+    COMMIT;
+
+    SELECT t.bridge_name,
+           t.building_id,
+           t.src_task_id,
+           t.dst_task_id,
+           (SELECT COUNT(*) FROM bi_disease d WHERE d.task_Id = t.dst_task_id AND d.project_id = dst_project_id) AS moved_diseases,
+           (SELECT COUNT(*) FROM bi_evaluation e WHERE e.task_id = t.dst_task_id) AS moved_evaluations,
+           (SELECT COUNT(*) FROM bi_task_sheets s WHERE s.task_id = t.dst_task_id) AS moved_sheets
+    FROM tmp_bridge_task t
+    ORDER BY t.bridge_name;
+END
+;;
+delimiter ;
 
 SET FOREIGN_KEY_CHECKS = 1;

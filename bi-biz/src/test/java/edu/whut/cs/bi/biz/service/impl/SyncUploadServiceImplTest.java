@@ -157,6 +157,88 @@ class SyncUploadServiceImplTest {
     }
 
     @Test
+    void element_missingObjectUuid_addsErrorNoInsert() {
+        Element elem = new Element();
+        elem.setOfflineUuid("elem-missing-obj");
+        elem.setName("无归属构件");
+
+        when(elementMapper.selectByOfflineUuid("elem-missing-obj")).thenReturn(null);
+
+        SyncResultVo result = syncUploadService.syncUpload(payload("elements", Collections.singletonList(elem)));
+
+        assertEquals(0, result.getSuccessCount());
+        assertEquals(1, result.getFailureCount());
+        assertEquals("Element", result.getErrors().get(0).getEntityType());
+        assertTrue(result.getErrors().get(0).getMessage().contains("缺少 objectUuid"));
+        verify(elementMapper, never()).insertElement(any());
+    }
+
+    @Test
+    void disease_unresolvedBuildingUuid_addsErrorNoInsert() {
+        edu.whut.cs.bi.biz.domain.Disease disease = new edu.whut.cs.bi.biz.domain.Disease();
+        disease.setOfflineUuid("dis-missing-bldg");
+        disease.setBuildingUuid("bldg-missing");
+
+        when(diseaseMapper.selectByOfflineUuid("dis-missing-bldg")).thenReturn(null);
+        when(buildingMapper.selectByOfflineUuid("bldg-missing")).thenReturn(null);
+
+        SyncResultVo result = syncUploadService.syncUpload(payload("diseases", Collections.singletonList(disease)));
+
+        assertEquals(0, result.getSuccessCount());
+        assertEquals(1, result.getFailureCount());
+        assertEquals("Disease", result.getErrors().get(0).getEntityType());
+        assertTrue(result.getErrors().get(0).getMessage().contains("buildingUuid"));
+        verify(diseaseMapper, never()).insertDisease(any());
+    }
+
+    @Test
+    void disease_unresolvedObjectUuid_addsErrorNoInsert() {
+        edu.whut.cs.bi.biz.domain.Disease disease = new edu.whut.cs.bi.biz.domain.Disease();
+        disease.setOfflineUuid("dis-missing-obj");
+        disease.setObjectUuid("part-missing");
+
+        when(diseaseMapper.selectByOfflineUuid("dis-missing-obj")).thenReturn(null);
+        when(biObjectMapper.selectByOfflineUuid("part-missing")).thenReturn(null);
+
+        SyncResultVo result = syncUploadService.syncUpload(payload("diseases", Collections.singletonList(disease)));
+
+        assertEquals(0, result.getSuccessCount());
+        assertEquals(1, result.getFailureCount());
+        assertEquals("Disease", result.getErrors().get(0).getEntityType());
+        assertTrue(result.getErrors().get(0).getMessage().contains("objectUuid"));
+        verify(diseaseMapper, never()).insertDisease(any());
+    }
+
+    @Test
+    void disease_delete_cascadesDetailsAndOnlyDiseaseAttachments() {
+        edu.whut.cs.bi.biz.domain.Disease req = new edu.whut.cs.bi.biz.domain.Disease();
+        req.setOfflineUuid("dis-del-1");
+        req.setOfflineDeleted(1);
+
+        edu.whut.cs.bi.biz.domain.Disease existing = new edu.whut.cs.bi.biz.domain.Disease();
+        existing.setId(501L);
+        existing.setOfflineUuid("dis-del-1");
+
+        edu.whut.cs.bi.biz.domain.Attachment disPhoto = new edu.whut.cs.bi.biz.domain.Attachment();
+        disPhoto.setId(901L);
+        disPhoto.setType(1);
+        edu.whut.cs.bi.biz.domain.Attachment bldgPhoto = new edu.whut.cs.bi.biz.domain.Attachment();
+        bldgPhoto.setId(902L);
+        bldgPhoto.setType(6);
+
+        when(diseaseMapper.selectByOfflineUuid("dis-del-1")).thenReturn(existing);
+        when(attachmentMapper.selectBySubjectId(501L)).thenReturn(java.util.Arrays.asList(disPhoto, bldgPhoto));
+
+        SyncResultVo result = syncUploadService.syncUpload(payload("diseases", Collections.singletonList(req)));
+
+        assertEquals(0, result.getFailureCount());
+        verify(diseaseDetailMapper).deleteDiseaseDetailByDiseaseId(501L);
+        verify(attachmentMapper).deleteById(901L);
+        verify(attachmentMapper, never()).deleteById(902L);
+        verify(diseaseMapper).deleteDiseaseById(501L);
+    }
+
+    @Test
     void diseaseDetail_unresolvedDiseaseUuid_addsErrorNoInsert() {
         DiseaseDetail detail = new DiseaseDetail();
         detail.setOfflineUuid("detail-1");

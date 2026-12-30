@@ -9,7 +9,10 @@ import edu.whut.cs.bi.biz.service.ISyncUploadService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.alibaba.fastjson.JSON;
 
 import java.util.*;
@@ -52,6 +55,8 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
     private AssessSingleControlMarkMapper assessSingleControlMarkMapper;
     @Autowired
     private edu.whut.cs.bi.biz.service.std.evaluation.AssessInputRowValidator assessInputRowValidator;
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
 
     private static final String ENTITY_BUILDING = "Building";
     private static final String ENTITY_OBJECT = "BiObject";
@@ -95,7 +100,8 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
                     .clientInfo((String) dataMap.get("clientInfo"))
                     .remark("开始同步")
                     .build();
-            syncLogMapper.insert(syncLog);
+            final SyncLog logRecord = syncLog;
+            runInNewTransaction(() -> syncLogMapper.insert(logRecord));
         } catch (Exception e) {
             log.warn("无法插入同步日志记录: {}", e.getMessage());
         }
@@ -141,11 +147,18 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
             processAssessAbsentMarks(dataMap.get("assessAbsentMarks"), result, loginName, uuidMap);
             processAssessSingleControlMarks(dataMap.get("assessSingleControlMarks"), result, loginName, uuidMap);
 
-            syncLogMapper.updateStatus(syncUuid, 1, "同步成功");
+            final String finalSyncUuid = syncUuid;
+            runInNewTransaction(() -> syncLogMapper.updateStatus(finalSyncUuid, 1, "同步成功"));
 
         } catch (Exception e) {
             log.error("离线同步失败", e);
-            syncLogMapper.updateStatus(syncUuid, 2, "异常: " + e.getMessage());
+            final String finalSyncUuid = syncUuid;
+            final String errMsg = "异常: " + e.getMessage();
+            try {
+                runInNewTransaction(() -> syncLogMapper.updateStatus(finalSyncUuid, 2, errMsg));
+            } catch (Exception logEx) {
+                log.warn("写入失败同步日志异常: {}", logEx.getMessage());
+            }
             throw e;
         }
 
@@ -329,15 +342,18 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
                     }
                     continue;
                 }
-                if (item.getObjectUuid() != null && !item.getObjectUuid().isEmpty()) {
-                    Long objectId = resolveBiObjectId(item.getObjectUuid(), uuidMap);
-                    if (objectId == null) {
-                        result.addError(ENTITY_ELEMENT, item.getOfflineUuid(),
-                                "objectUuid 反查 PART 节点失败，构件未落库");
-                        continue;
-                    }
-                    item.setBiObjectId(objectId);
+                if (item.getObjectUuid() == null || item.getObjectUuid().isEmpty()) {
+                    result.addError(ENTITY_ELEMENT, item.getOfflineUuid(),
+                            "缺少 objectUuid（所属 PART 节点），构件未落库");
+                    continue;
                 }
+                Long objectId = resolveBiObjectId(item.getObjectUuid(), uuidMap);
+                if (objectId == null) {
+                    result.addError(ENTITY_ELEMENT, item.getOfflineUuid(),
+                            "objectUuid 反查 PART 节点失败，构件未落库");
+                    continue;
+                }
+                item.setBiObjectId(objectId);
                 if (existing != null) {
                     uuidMap.put(item.getOfflineUuid(), existing.getId());
                     item.setId(existing.getId());
@@ -364,10 +380,33 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
         List<Disease> list = parseList(data, Disease.class);
         for (Disease item : list) {
             try {
-                if (item.getBuildingUuid() != null)
-                    item.setBuildingId(resolveBuildingId(item.getBuildingUuid(), uuidMap));
-                if (item.getObjectUuid() != null)
-                    item.setBiObjectId(resolveBiObjectId(item.getObjectUuid(), uuidMap));
+                Disease existing = diseaseMapper.selectByOfflineUuid(item.getOfflineUuid());
+                if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
+                    if (existing != null) {
+                        uuidMap.put(item.getOfflineUuid(), existing.getId());
+                        cascadeDeleteDiseaseChildren(existing.getId());
+                        diseaseMapper.deleteDiseaseById(existing.getId());
+                    }
+                    continue;
+                }
+                if (item.getBuildingUuid() != null && !item.getBuildingUuid().isEmpty()) {
+                    Long buildingId = resolveBuildingId(item.getBuildingUuid(), uuidMap);
+                    if (buildingId == null) {
+                        result.addError(ENTITY_DISEASE, item.getOfflineUuid(),
+                                "buildingUuid 反查桥梁失败，病害未落库");
+                        continue;
+                    }
+                    item.setBuildingId(buildingId);
+                }
+                if (item.getObjectUuid() != null && !item.getObjectUuid().isEmpty()) {
+                    Long objectId = resolveBiObjectId(item.getObjectUuid(), uuidMap);
+                    if (objectId == null) {
+                        result.addError(ENTITY_DISEASE, item.getOfflineUuid(),
+                                "objectUuid 反查 PART 节点失败，病害未落库");
+                        continue;
+                    }
+                    item.setBiObjectId(objectId);
+                }
                 if (item.getComponentUuid() != null) {
                     Long componentId = uuidMap.get(item.getComponentUuid());
                     if (componentId == null) {
@@ -379,21 +418,13 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
                     }
                     item.setComponentId(componentId);
                 }
-                Disease existing = diseaseMapper.selectByOfflineUuid(item.getOfflineUuid());
                 if (existing != null) {
                     uuidMap.put(item.getOfflineUuid(), existing.getId());
                     item.setId(existing.getId());
                     item.setUpdateBy(loginName);
                     item.setUpdateTime(DateUtils.getNowDate());
-                    if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
-                        diseaseMapper.deleteDiseaseById(item.getId());
-                        continue;
-                    }
                     diseaseMapper.updateDisease(item);
                     result.setSuccessCount(result.getSuccessCount() + 1);
-                    continue;
-                }
-                if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
                     continue;
                 }
                 item.setIsOfflineData(1);
@@ -870,5 +901,34 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
         result.addMapping(type, uuid, id);
         idMappingMapper
                 .insert(IdMapping.builder().entityType(type).offlineUuid(uuid).serverId(id).syncUuid(syncUuid).build());
+    }
+
+    /**
+     * 物理删除病害时的安全局部级联：同步删除其名下 bi_disease_detail 与病害类附件（type=null/1/7），
+     * 避免跨表 subject_id 数值碰撞误删桥梁(type=6)或部件(type=8)照片。
+     */
+    private void cascadeDeleteDiseaseChildren(Long diseaseId) {
+        diseaseDetailMapper.deleteDiseaseDetailByDiseaseId(diseaseId);
+        List<Attachment> attachments = attachmentMapper.selectBySubjectId(diseaseId);
+        if (attachments != null) {
+            for (Attachment att : attachments) {
+                if (att != null && att.getId() != null && isDiseaseAttachment(att.getType())) {
+                    attachmentMapper.deleteById(att.getId());
+                }
+            }
+        }
+    }
+
+    /**
+     * 在独立事务(REQUIRES_NEW)中写入 bi_sync_log，避免业务致命异常回滚时丢失失败审计记录。
+     */
+    private void runInNewTransaction(Runnable action) {
+        if (transactionManager == null) {
+            action.run();
+            return;
+        }
+        TransactionTemplate tt = new TransactionTemplate(transactionManager);
+        tt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        tt.executeWithoutResult(status -> action.run());
     }
 }

@@ -139,8 +139,8 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
      │ 12. 返回 { url, timestamp, size }              │
      │<───────────────────────────────────────────────│
      │                       │                        │
-     │ 13. 下载至临时文件 + 校验 → 关DB → 清-wal/-shm  │
-     │     备份旧库 → 原子替换 → 验证 → 恢复写入与UI  │
+     │ 13. 下载校验 → 关DB → 先备份旧库三件套         │
+     │     原子替换 → integrity_check → 失败回滚      │
 
 ```
 
@@ -394,7 +394,7 @@ interface AssessSingleControlMark extends SyncEntityBase {
 }
 ```
 
-> ⚠ **反查缺失/失败静默风险（对应 §8.2 待修项 8/9）**：`Element.objectUuid` 为空、`Disease.buildingUuid/objectUuid` 缺失或反查不到时，当前实现**不会**像 `Attachment.minioId`、`SpanElementPart` 三 UUID、人工判定 `elementUuid` 那样计入 `syncErrors` 阻断落库——会插入 `bi_object_id=NULL` 的孤儿构件/病害（`Element.objectUuid` 非空但反查失败的情形已在 §8.2 第 3 项补齐）。App 端务必保证 `objectUuid`/`buildingUuid` 为云端既有或同批已同步节点，否则可能静默产生孤儿数据。
+> **外键反查与阻断约定（已与代码对齐）**：`Element.objectUuid` 缺失或反查失败、`Disease.buildingUuid`/`Disease.objectUuid` 非空但反查失败时，服务端均计入 `syncErrors` 并阻断落库（删除行 `offlineDeleted=1` 不受父节点反查阻断）。App 端仍应确保 `objectUuid`/`buildingUuid` 为云端既有或同批已同步节点。
 
 ### 4.2 `Attachment.type` 主体路由规则
 
@@ -503,7 +503,7 @@ CREATE TABLE IF NOT EXISTS bi_assess_single_control_mark (
 );
 ```
 
-> **说明（`upload_uuid` 持久化 — 方案 A）**：不建独立侧表。服务端 `SqliteService.java` 已在 `user.db` 的 `bi_attachment` 中预留 `upload_uuid TEXT` 列，App 在本地直接写入该列保存通道 A 幂等键（`sync/upload` 时仍由 §9.3 `EXCLUDED_KEYS` 剔除）。由于云端 `bi_attachment` 不存储 `upload_uuid`（仅存于 `bi_file_upload_registry`），服务端重建下发 `user.db` 时该列默认为 `NULL`。**硬约束：本地只要仍有未完成通道 A 预上传 + `sync/upload` 挂接的待传附件（或任意图片预上传失败），必须停在预上传阶段重试，禁止整库覆盖替换 `user.db`**（含手动刷新最新包），以免冲掉尚未同步的 `upload_uuid`。⚠ 注意：`bi_attachment` 真实 DDL **没有** `local_path`/`mime_type`/`file_name` 列，App 的本地文件路径、MIME、原始文件名等必须存于 App 侧独立本地存储，重建下发的 `user.db` 不会携带这些字段（见 §8.2 待修项 8）。
+> **说明（`upload_uuid` 持久化 — 方案 A）**：不建独立侧表。服务端 `SqliteService.java` 已在 `user.db` 的 `bi_attachment` 中预留 `upload_uuid TEXT` 列，App 在本地直接写入该列保存通道 A 幂等键（`sync/upload` 时仍由 §9.3 `EXCLUDED_KEYS` 剔除）。由于云端 `bi_attachment` 不存储 `upload_uuid`（仅存于 `bi_file_upload_registry`），服务端重建下发 `user.db` 时该列默认为 `NULL`。**硬约束：本地只要仍有未完成通道 A 预上传 + `sync/upload` 挂接的待传附件（或任意图片预上传失败），必须停在预上传阶段重试，禁止整库覆盖替换 `user.db`**（含手动刷新最新包），以免冲掉尚未同步的 `upload_uuid`。⚠ 注意：`bi_attachment` 真实 DDL **没有** `local_path`/`mime_type`/`file_name` 列，App 的本地文件路径、MIME、原始文件名等必须存于 App 侧独立本地存储，重建下发的 `user.db` 不会携带这些字段。
 
 ---
 
@@ -538,11 +538,11 @@ bi-biz (Service 层)
 | 段 | 方法 | 处理内容 | 关键约束 |
 |---|---|---|---|
 | 1 | `processBuildings` | 桥梁 | 现场同步通常为 `[]` |
-| 2 | `processBiObjects` | 结构树 | 最多 **5 轮**乱序收敛 + 本批/云端回查 |
+| 2 | `processBiObjects` | 结构树 | 最多 **5 轮**乱序收敛 + 本批/云端回查；未收敛显式 `addError`；新增非 `ROOT` 禁空/`"0"` `parentUuid` |
 | 3 | `processBuildingsRootIds` | 回填 `root_object_id` | 仅同批均命中 `uuidMap` 时回填 |
 | 4 | `processComponents` | 旧链构件 | **冻结段**，新功能不产生 |
-| 5 | `processElements` | 新链构件 | `objectUuid` 反查 `PART`（本批+云端回查），失败计入 `errors` 不落库 |
-| 6 | `processDiseases` | 病害 | `building`/`object`/`component` 解析；新链带 `elementUuid` |
+| 5 | `processElements` | 新链构件 | `objectUuid` 必填且反查 `PART`（本批+云端回查），缺失或失败计入 `errors` 不落库 |
+| 6 | `processDiseases` | 病害 | `building`/`object` 非空时反查失败计入 `errors` 不落库（删除优先）；新链带 `elementUuid` |
 | 7 | `processDiseaseDetails` | 病害详情 | `diseaseUuid` 支持本批+云端回查，失败计入 `errors` 不落库 |
 | 8 | `processAttachments` | 附件元数据 | 删除优先 → 主体路由 → `minioId` 校验 → 重算 `attachment_count` |
 | 9 | `processSpanElementParts` | 构件-桥跨-部件锚定 | `element`/`span`/`part` 三 UUID 缺一即报错 |
@@ -550,7 +550,7 @@ bi-biz (Service 层)
 | 11 | `processAssessAbsentMarks` | 应设未设标记 | `unit`/`span` 可空=广播，非空必中 |
 | 12 | `processAssessSingleControlMarks` | 单项控制命中 | `indicatorNo` 1~16；证据 UUID best-effort 不阻断 |
 
-**事务边界**：`@Transactional(rollbackFor = Exception.class)`。各段循环内 `try/catch` 将异常写入 `SyncResultVo.errors` 并通过 `SqliteVo` 回传前端而不触发回滚；逃出循环的致命异常触发整批回滚（注：由于 `updateStatus(2)` 当前位于同一事务内，致命回滚会一并回滚 `status=2` 记录，排查致命异常请同时查看应用错误日志）。
+**事务边界**：`@Transactional(rollbackFor = Exception.class)`。各段循环内 `try/catch` 将异常写入 `SyncResultVo.errors` 并通过 `SqliteVo` 回传前端而不触发回滚；逃出循环的致命异常触发整批回滚；`bi_sync_log` 的插入与状态更新通过 `REQUIRES_NEW` 独立事务写入，业务回滚时失败批次的 `status=2` 审计记录仍会保留。
 
 ### 6.3 `SyncAttachmentServiceImpl` 存量 MinIO 兼容内核（新版 App 请用 §3.1.4 OSS 直传）
 
@@ -636,11 +636,11 @@ bi:
 6. **`AssessSingleControlMark` 唯一键规则**：DDL 已存在 `uk_assess_sc_task_indicator(task_id, indicator_no)`，换新 `offlineUuid` 重录会触发 `DuplicateKeyException` 并进入 `syncErrors`；**App 端修改同一项判定必须复用原 `offlineUuid`，若确需删后重录，需将 `offlineDeleted=1` 的删除项排在新增项之前或分两批提交**。
 7. **多设备并发编辑**：当前无设备锁，避免同一账号在多台设备同时离线编辑同一条记录。
 8. ~~**`bi_object` 五轮收敛失败静默丢弃（P0）**~~：**已修复**。`SyncUploadServiceImpl#processBiObjects` 在 5 轮循环结束后补记所有未收敛行到 `result.addError(ENTITY_OBJECT, offlineUuid, "5 轮收敛失败，父节点未找到")`，同时拒绝新增非 `ROOT` 节点使用空/`"0"` `parentUuid`。
-9. **`Element.objectUuid` / `Disease.objectUuid` 缺失时未阻断（P1）**：本表第 3 项已补齐“`objectUuid` 非空但反查失败→计入 `syncErrors`”，但**完全缺失/为空**时仍会静默插入 `bi_object_id=NULL` 的孤儿构件/病害（`processDiseases` 对 `buildingUuid`/`objectUuid` 反查失败同样不阻断、直接落库），且不计 `syncErrors`；需对“必需字段缺失”也走 addError 阻断。
+9. ~~**`Element.objectUuid` / `Disease.buildingUuid`·`objectUuid` 未阻断（P1）**~~：**已修复**。`processElements` 强制非删除行必填 `objectUuid` 且反查成功；`processDiseases` 在删除优先后，对非空 `buildingUuid`/`objectUuid` 反查失败均计入 `syncErrors` 阻断落库。
 10. ~~**OSS Bucket 代码默认值不一致（P1）**~~：**已修复**。`OssV2AttachmentService` 与 `FileMapServiceImpl` 的 `@Value("${oss.v2-attachment.bucket-name:}")` 已移除 `bi-upload-large` 默认值，缺失配置时分别通过 `validateConfig()` 与 `buildOssUrl()` fail-fast 报错。
-11. **删除无级联（P1）**：删除 `bi_object`（逻辑删）/`bi_disease`（物理删）不级联子树/详情/附件，App 必须自底向上枚举子树并逐行置 `offlineDeleted=1`，否则产生指向已删父节点的孤儿数据。
+11. **删除级联（P1，局部已修）**：物理删 `bi_disease` 已同步级联删除其 `bi_disease_detail` 及病害类附件（`type=null/1/7`，避免误删 `type=6/8`）；`bi_object` 逻辑删仍不级联子树，App 需自底向上枚举子树并逐行置 `offlineDeleted=1`。
 12. **`AssessAbsentMark` 无自然唯一键、`AssessManualInput` 另有 `(task_id, element_uuid)` 唯一键（P1）**：两者换新 `offlineUuid` 重录分别会产生重复行 / 撞键进入 `syncErrors`；修改同一项判定必须复用原 `offlineUuid`（§7.2 已修正自然键描述）。
-13. **致命异常无审计痕迹（P2）**：`bi_sync_log` 的 `insert` 与 `updateStatus(2)` 与管线同事务，致命异常整批回滚后失败批次在 `bi_sync_log` 无任何记录，排查需依赖应用错误日志。
+13. ~~**致命异常无审计痕迹（P2）**~~：**已修复**。`SyncUploadServiceImpl` 已通过 `REQUIRES_NEW` 独立事务写入 `bi_sync_log` 的 `insert` 与 `updateStatus`，业务异常回滚时仍保留 `status=2` 失败记录。
 14. **OSS 直传“已 PUT 未 confirm”孤儿（P2）**：已上传 OSS 但未确认的对象无 `bi_file_upload_registry` 记录，§11.3 #4 的清理 SQL 覆盖不到，公共读桶会永久残留，需补充 OSS 生命周期或对账任务。
 15. **同步请求内全量重建 `user.db`（P2）**：`/sync/upload` 在同一 HTTP 请求内同步执行 `generateUserSqliteSync`，大项目/多任务可能超过 §3.2 建议的 60~120s 超时；大批量场景需异步化或分页重建。
 16. **`bi_building.offline_uuid` 未兜底（P2）**：`insertBuildings` 未用 `offlineUuidOrNew`，存量桥梁 `offline_uuid` 为 NULL 时，type=6 立面照的 `offlineSubjectUuid` 反查会失败。
@@ -852,14 +852,15 @@ SHOW TABLES LIKE 'bi_span_component_part';                 -- 期望 0 行（空
 | `bi-api` | `OssV2AttachmentServiceTest` | 单测 / 4 | OSS 预签名幂等、路径校验、`oss://` 登记、并发补偿 |
 | `bi-biz` | `SyncAttachmentServiceImplTest` | 单测 / 14 | 幂等零流量、残缺登记、缩略图、并发负方补偿、批内重复、回查保序 |
 | `bi-biz` | `SyncUploadAssessMarksTest` | 单测 / 10 | 人工判定三数组增/改/物理删/反查阻断/值域校验 |
+| `bi-biz` | `SyncUploadServiceImplTest` | 单测 / 9 | `bi_object` 收敛失败/`parentUuid` 校验、`element`/`disease`/`diseaseDetail` 外键阻断、删病害局部级联 |
 | `bi-biz` | `SqliteServiceTest` | 单测 / 7 | 两类包表清单、DDL、`upload_uuid` 列断言 |
-| `ruoyi-admin` | `BatchAttachmentUploadE2ETest` | E2E / 7 | 真实 MinIO+MySQL：批量/幂等/回查/混合失败/双 id 回填/旧模式 |
-| `ruoyi-admin` | `AttachmentSyncUploadE2ETest` | E2E / 6 | 病害/桥梁/PART 路由、物理删、`attachment_count` 重算、跨批回查 |
-| `ruoyi-admin` | `NewChainSyncUploadE2ETest` | E2E / 5 | 5230 新链整链、更新幂等、锚定硬校验、逻辑/物理删 |
-| `ruoyi-admin` | `PostSyncUploadE2ETest` | E2E / 11 | MockMvc + JWT 全链 |
-| `ruoyi-admin` | `SyncUploadE2ETest` | E2E / 7 | Service 层更新/删除/乱序树/空载荷 |
+| `ruoyi-admin` | `BatchAttachmentUploadE2ETest` | E2E / 6 | 真实 MinIO+MySQL：批量/幂等/回查/混合失败/双 id 回填/旧模式 |
+| `ruoyi-admin` | `AttachmentSyncUploadE2ETest` | E2E / 5 | 病害/桥梁/PART 路由、物理删、`attachment_count` 重算、跨批回查 |
+| `ruoyi-admin` | `NewChainSyncUploadE2ETest` | E2E / 4 | 5230 新链整链、更新幂等、锚定硬校验、逻辑/物理删 |
+| `ruoyi-admin` | `PostSyncUploadE2ETest` | E2E / 10 | MockMvc + JWT 全链 |
+| `ruoyi-admin` | `SyncUploadE2ETest` | E2E / 6 | Service 层更新/删除/乱序树/空载荷 |
 | `ruoyi-admin` | `SyncSqliteClosedLoopE2ETest` | E2E / 5 | 外部真实服务闭环（无 `localhost:80` 自动跳过） |
-| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 2 | 真实 SQLite + 两批同步 + MinIO + 人工判定落库（评定段已清理） |
+| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 真实 SQLite + 两批同步 + MinIO + 人工判定落库（评定段已清理） |
 
 ### 11.2 本地执行命令（JDK 17 + Docker MySQL 3307 + MinIO 9000）
 
