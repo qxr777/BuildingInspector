@@ -34,7 +34,7 @@ public class AppBuildingService {
     public record Line(String line, String name) {}
     public record Area(String area, String name) {}
     public record Template(Long id, String name) {}
-    public record DeleteCheck(boolean hasTask, boolean hasCard, boolean hasPhotos, boolean hasProjects) {}
+    public record DeleteCheck(boolean hasTask, boolean hasCard, boolean hasPhotos) {}
 
     // 仅支持一层评定单元。拒绝客户端传入 isLeaf、parentId、数量或嵌套子桥等额外字段。
     public record Child(String name, Long templateId) {
@@ -257,8 +257,7 @@ public class AppBuildingService {
         return new DeleteCheck(
                 appMapper.findActiveTask(ids) != null,
                 hasCard,
-                appMapper.findPhoto(ids) != null,
-                appMapper.findProjectLink(ids) != null
+                appMapper.findPhoto(ids) != null
         );
     }
 

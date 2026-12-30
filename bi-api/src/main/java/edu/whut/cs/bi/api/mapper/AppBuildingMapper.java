@@ -24,8 +24,6 @@ public interface AppBuildingMapper {
 
     Long findActiveTask(@Param("ids") List<Long> ids);
 
-    Long findProjectLink(@Param("ids") List<Long> ids);
-
     Long findPhoto(@Param("ids") List<Long> ids);
 
     Long findTaskInProject(@Param("projectId") Long projectId, @Param("buildingId") Long buildingId);
