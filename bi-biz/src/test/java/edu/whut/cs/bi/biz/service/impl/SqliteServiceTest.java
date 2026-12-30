@@ -166,132 +166,6 @@ class SqliteServiceTest {
     }
 
     /**
-     * 测试场景：结构物数据完整时，生成 building SQLite 成功（新标 bi_element 链）。
-     * Mock 内容：所有 Mapper/Service 均返回有效结构、构件、病害、附件、文件映射数据。
-     * 预期结果：返回临时 db 文件，bi_element 数据落库，旧 bi_component 两表不存在。
-     */
-    @Test
-    void testDoGenerateBuildingSqlite_HappyPath() throws Exception {
-        Long buildingId = 1L;
-
-        Building building = new Building();
-        building.setId(buildingId);
-        building.setRootObjectId(100L);
-
-        BiObject rootObj = new BiObject();
-        rootObj.setId(100L);
-        rootObj.setName("root");
-
-        BiObject childObj = new BiObject();
-        childObj.setId(101L);
-        childObj.setParentId(100L);
-        childObj.setName("child");
-
-        Element element = new Element();
-        element.setId(201L);
-        element.setBiObjectId(101L);
-        element.setName("element-1");
-        element.setCode("E-201");
-        element.setOfflineUuid("elem-uuid-201");
-
-        Disease disease = new Disease();
-        disease.setId(301L);
-        disease.setBuildingId(buildingId);
-        disease.setBiObjectId(101L);
-        disease.setComponentId(201L);
-        disease.setElementUuid("elem-uuid-201");
-        disease.setLeafObjectId(901L);
-        disease.setLevel(1);
-        disease.setQuantity(1);
-
-        DiseaseDetail detail = new DiseaseDetail();
-        detail.setId(401L);
-        detail.setDiseaseId(301L);
-
-        Attachment diseaseAttachment = new Attachment();
-        diseaseAttachment.setId(501L);
-        diseaseAttachment.setSubjectId(301L);
-        diseaseAttachment.setType(1);
-        diseaseAttachment.setMinioId(701L);
-        diseaseAttachment.setThumbMinioId(702L);
-
-        Attachment buildingAttachment = new Attachment();
-        buildingAttachment.setId(502L);
-        buildingAttachment.setSubjectId(buildingId);
-        buildingAttachment.setType(6);
-        buildingAttachment.setMinioId(703L);
-
-        FileMap map1 = new FileMap();
-        map1.setId(701);
-        map1.setOldName("old1");
-        map1.setNewName("abcdef.db");
-
-        doReturn(building).when(buildingMapper).selectBuildingById(buildingId);
-        doReturn(Collections.singletonList(building)).when(buildingMapper).selectBuildingsByIds(Collections.singletonList(buildingId));
-        doReturn(Collections.singletonList(rootObj)).when(biObjectMapper).selectBiObjectsByIds(Collections.singletonList(100L));
-        doReturn(Collections.singletonList(childObj)).when(biObjectMapper).selectChildrenById(100L);
-        doReturn(Collections.singletonList(element)).when(elementMapper).selectElementsByBiObjectIds(Arrays.asList(100L, 101L));
-        doReturn(Collections.singletonList(disease)).when(diseaseMapper).selectDiseasesByBuildingIds(Collections.singletonList(buildingId));
-        doReturn(Collections.singletonList(detail)).when(diseaseDetailMapper).selectDiseaseDetailsByDiseaseIds(Collections.singletonList(301L));
-        doReturn(Collections.singletonList(diseaseAttachment), Collections.singletonList(buildingAttachment))
-                .when(attachmentService).getAttachmentBySubjectIds(anyList());
-        doReturn(Collections.singletonList(map1)).when(fileMapMapper).selectFileMapByIds(Arrays.asList(701L, 702L, 703L));
-
-        File result = sqliteService.doGenerateBuildingSqlite(buildingId);
-        generatedFiles.add(result);
-
-        assertNotNull(result);
-        assertTrue(result.exists());
-
-        try (Connection conn = DriverManager.getConnection("jdbc:sqlite:" + result.getAbsolutePath());
-             Statement statement = conn.createStatement()) {
-            assertEquals(2, queryCount(statement, "select count(1) from bi_object"));
-            assertEquals(1, queryCount(statement, "select count(1) from bi_element"));
-            assertEquals(1, queryCount(statement, "select count(1) from bi_disease"));
-            assertEquals(1, queryCount(statement, "select count(1) from bi_disease_detail"));
-            assertEquals(2, queryCount(statement, "select count(1) from bi_attachment"));
-            assertEquals(1, queryCount(statement, "select count(1) from bi_file_map"));
-            // 新链两表存在
-            assertEquals(2, queryCount(statement,
-                    "select count(1) from sqlite_master where type='table' "
-                            + "and name in ('bi_element','bi_span_element_part')"));
-            // 旧链表 bi_component 已不出包（bi_span_component_part 已整链退役）
-            assertEquals(0, queryCount(statement,
-                    "select count(1) from sqlite_master where type='table' "
-                            + "and name='bi_component'"));
-            // 病害走新链 element_uuid：DDL 有 element_uuid、无 component_uuid，值正确落库
-            assertEquals(1, queryCount(statement,
-                    "select count(1) from pragma_table_info('bi_disease') where name='element_uuid'"));
-            assertEquals(0, queryCount(statement,
-                    "select count(1) from pragma_table_info('bi_disease') where name='component_uuid'"));
-            // leaf_object_id 随包下发：PART 多叶子时病害的显式归属
-            assertEquals(1, queryCount(statement,
-                    "select count(1) from pragma_table_info('bi_disease') where name='leaf_object_id'"));
-            try (ResultSet rs = statement.executeQuery(
-                    "select element_uuid, leaf_object_id from bi_disease where server_id = 301")) {
-                assertTrue(rs.next());
-                assertEquals("elem-uuid-201", rs.getString(1));
-                assertEquals(901L, rs.getLong(2));
-            }
-        }
-    }
-
-    /**
-     * 测试场景：结构物不存在。
-     * Mock 内容：buildingMapper 返回 null。
-     * 预期结果：直接返回 null，不创建 SQLite 文件。
-     */
-    @Test
-    void testDoGenerateBuildingSqlite_EdgeCase_BuildingNotFound() throws Exception {
-        doReturn(null).when(buildingMapper).selectBuildingById(999L);
-
-        File result = sqliteService.doGenerateBuildingSqlite(999L);
-
-        assertNull(result);
-        verify(buildingMapper, times(1)).selectBuildingById(999L);
-    }
-
-    /**
      * 测试场景：用户维度同步打包流程全部成功。
      * Mock 内容：项目/任务/桥梁查询正常，MinIO 上传成功，fileMap 插入后回填 id，用户打包记录不存在走 insert 分支。
      * 预期结果：方法正常执行且写入用户 SQLite 关联信息。
@@ -682,6 +556,9 @@ class SqliteServiceTest {
             // bi_disease 携带 leaf_object_id（病害显式归属叶子），与 bi_object 冻结列互不影响
             assertEquals(1, queryCount(statement,
                     "select count(1) from pragma_table_info('bi_disease') where name='leaf_object_id'"));
+            // bi_attachment 预留 upload_uuid 列，供 App 本地持久化通道 A 幂等键（服务端下发行默认 NULL）
+            assertEquals(1, queryCount(statement,
+                    "select count(1) from pragma_table_info('bi_attachment') where name='upload_uuid'"));
             // 5230 人工判定三表随用户包建表并各导出 1 行，云端行强制按正常态(is_offline_data=0)下发
             assertEquals(1, queryCount(statement, "select count(1) from bi_assess_manual_input"));
             assertEquals(1, queryCount(statement, "select count(1) from bi_assess_absent_mark"));

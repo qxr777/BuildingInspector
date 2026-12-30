@@ -1,14 +1,12 @@
 package edu.whut.cs.bi.api.controller;
 
 import com.ruoyi.common.core.domain.AjaxResult;
-import edu.whut.cs.bi.biz.domain.BuildingPackage;
 import edu.whut.cs.bi.biz.domain.FileMap;
 import edu.whut.cs.bi.biz.domain.dto.UploadQueryDto;
 import edu.whut.cs.bi.biz.domain.vo.BatchUploadResultVo;
 import edu.whut.cs.bi.biz.domain.vo.SqliteVo;
 import edu.whut.cs.bi.biz.domain.vo.UploadItemResultVo;
 import edu.whut.cs.bi.biz.domain.vo.UploadStatusVo;
-import edu.whut.cs.bi.biz.service.IBuildingService;
 import edu.whut.cs.bi.biz.service.IFileMapService;
 import edu.whut.cs.bi.biz.service.ISyncAttachmentService;
 import edu.whut.cs.bi.biz.service.impl.SqliteService;
@@ -42,9 +40,6 @@ class ApiControllerV2Test {
 
     @InjectMocks
     private ApiControllerV2 apiControllerV2;
-
-    @Mock
-    private IBuildingService buildingService;
 
     @Mock
     private SqliteService sqliteService;
@@ -87,51 +82,6 @@ class ApiControllerV2Test {
         assertEquals("已成功生成离线包并获取地址", result.get(AjaxResult.MSG_TAG));
         assertSame(vo, result.get(AjaxResult.DATA_TAG));
         verify(sqliteService, times(1)).generateUserSqliteSync(20L);
-    }
-
-    @Test
-    void testGenerateBuildingPackage_BuildingIdNull() {
-        AjaxResult result = apiControllerV2.generateBuildingPackage(null);
-
-        assertEquals(500, result.get(AjaxResult.CODE_TAG));
-        assertEquals("参数错误，buildingId不能为空", result.get(AjaxResult.MSG_TAG));
-    }
-
-    @Test
-    void testGenerateBuildingPackage_Success() {
-        AjaxResult expected = AjaxResult.success("ok");
-        doReturn(expected).when(buildingService).generateBuildingPackage(100L);
-
-        AjaxResult result = apiControllerV2.generateBuildingPackage(100L);
-
-        assertSame(expected, result);
-    }
-
-    @Test
-    void testGetBuildingPackage_Success() {
-        BuildingPackage item = new BuildingPackage();
-        item.setBuildingId(8L);
-        item.setFileName("pkg.zip");
-
-        doReturn(item).when(buildingService).selectLatestBuildingPackage(8L);
-
-        AjaxResult result = apiControllerV2.getBuildingPackage(8L);
-
-        assertEquals(0, result.get(AjaxResult.CODE_TAG));
-        assertEquals("查询成功", result.get(AjaxResult.MSG_TAG));
-        assertNotNull(result.get(AjaxResult.DATA_TAG));
-        BuildingPackage data = (BuildingPackage) result.get(AjaxResult.DATA_TAG);
-        assertEquals("pkg.zip", data.getFileName());
-    }
-
-    @Test
-    void testGetBuildingPackage_Empty() {
-        doReturn(null).when(buildingService).selectLatestBuildingPackage(9L);
-
-        AjaxResult result = apiControllerV2.getBuildingPackage(9L);
-
-        assertEquals(500, result.get(AjaxResult.CODE_TAG));
-        assertEquals("该建筑物暂未生成数据包", result.get(AjaxResult.MSG_TAG));
     }
 
     @Test

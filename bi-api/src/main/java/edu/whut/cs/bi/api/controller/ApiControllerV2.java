@@ -2,14 +2,15 @@ package edu.whut.cs.bi.api.controller;
 
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.utils.StringUtils;
+import edu.whut.cs.bi.api.dto.OssConfirmRequestDto;
+import edu.whut.cs.bi.api.dto.OssPresignRequestDto;
+import edu.whut.cs.bi.api.service.OssV2AttachmentService;
 import edu.whut.cs.bi.biz.domain.dto.UploadQueryDto;
 import edu.whut.cs.bi.biz.domain.vo.SqliteVo;
 import edu.whut.cs.bi.biz.domain.vo.UploadItemResultVo;
-import edu.whut.cs.bi.biz.service.IBuildingService;
 import edu.whut.cs.bi.biz.service.impl.SqliteService;
 import edu.whut.cs.bi.biz.service.IFileMapService;
 import edu.whut.cs.bi.biz.service.ISyncAttachmentService;
-import edu.whut.cs.bi.api.util.OssBridgeUploadUtil;
 import org.springframework.web.multipart.MultipartFile;
 import edu.whut.cs.bi.biz.domain.FileMap;
 import io.swagger.annotations.Api;
@@ -17,13 +18,9 @@ import io.swagger.annotations.ApiOperation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.web.bind.annotation.*;
 import edu.whut.cs.bi.biz.service.ISyncUploadService;
 import java.util.Map;
-
-import java.util.List;
 import javax.annotation.Resource;
 
 /**
@@ -34,9 +31,6 @@ import javax.annotation.Resource;
 @RequestMapping("/api/v2")
 @Api("API接口 V2")
 public class ApiControllerV2 {
-
-    @Resource
-    private IBuildingService buildingService;
 
     @Autowired
     private SqliteService sqliteService;
@@ -50,11 +44,14 @@ public class ApiControllerV2 {
     @Resource
     private ISyncAttachmentService syncAttachmentService;
 
+    @Resource
+    private OssV2AttachmentService ossV2AttachmentService;
+
     @Value("${bi.sync.attachment.max-batch-size:20}")
     private int maxBatchSize;
 
-    @Autowired
-    private OssBridgeUploadUtil ossBridgeUploadUtil;
+    @Value("${oss.v2-attachment.max-presign-batch-size:50}")
+    private int maxPresignBatchSize;
 
     /**
      * 获取用户的离线 SQLite 数据库文件下载地址 (3张核心表)
@@ -87,37 +84,6 @@ public class ApiControllerV2 {
             return AjaxResult.success("已成功生成离线包并获取地址", sqliteInfo);
         }
         return AjaxResult.error("离线包生成失败");
-    }
-
-
-    /**
-     * 生成建筑物附件离线包 (ZIP)
-     */
-    @PostMapping("/building/{id}/package")
-    @ResponseBody
-    @ApiOperation("生成建筑物附件离线包")
-    public AjaxResult generateBuildingPackage(@PathVariable("id") Long buildingId) {
-        if (buildingId == null) {
-            return AjaxResult.error("参数错误，buildingId不能为空");
-        }
-        return buildingService.generateBuildingPackage(buildingId);
-    }
-
-    /**
-     * 获取建筑物最新的病害离线包信息 (ZIP)
-     */
-    @GetMapping("/building/{id}/package")
-    @ResponseBody
-    @ApiOperation("获取建筑物离线包信息")
-    public AjaxResult getBuildingPackage(@PathVariable("id") Long buildingId) {
-        if (buildingId == null) {
-            return AjaxResult.error("参数错误，buildingId不能为空");
-        }
-        edu.whut.cs.bi.biz.domain.BuildingPackage latest = buildingService.selectLatestBuildingPackage(buildingId);
-        if (latest != null) {
-            return AjaxResult.success("查询成功", latest);
-        }
-        return AjaxResult.error("该建筑物暂未生成数据包");
     }
 
     /**
@@ -258,43 +224,48 @@ public class ApiControllerV2 {
         }
     }
 
+
     /**
-     * 病害照片批量上传（App 端打包 ZIP 直传 OSS 后调用）。
-     *
-     * <p>App 端将若干病害照片打包为 ZIP 上传至阿里云 OSS，本接口接收 OSS 对象名，
-     * 服务端从 OSS 流式拉取 ZIP 并解压处理（原图存 MinIO + 缩略图 + 写 bi_attachment）。
-     * 处理成功后于事务提交时删除 OSS 临时对象。</p>
-     *
-     * <p>ZIP 内为纯图片，文件名约定 {@code {diseaseOfflineUuid}_{序号}.{ext}}。</p>
+     * V2 增量附件直传阿里云 OSS：批量申请预签名 PUT URL（存量 MinIO 不受影响）。
+     * 请求体：{"items":[{"uploadUuid":"...","fileName":"a.jpg","contentType":"image/jpeg","fileSize":812345}]}
      */
-    @PostMapping("/sync/attachment/oss")
+    @PostMapping("/sync/attachment/oss/presign")
     @ResponseBody
-    @ApiOperation("病害照片批量上传（OSS ZIP）")
-    @Transactional(rollbackFor = Exception.class)
-    public AjaxResult uploadDiseasePhotosFromOss(@RequestBody Map<String, String> request) {
-        if (request == null) {
-            return AjaxResult.error("请求体不能为空");
+    @ApiOperation("批量申请阿里云OSS直传预签名URL")
+    public AjaxResult presignOssAttachments(@RequestBody(required = false) OssPresignRequestDto request) {
+        if (request == null || request.getItems() == null || request.getItems().isEmpty()) {
+            return AjaxResult.error("items 不能为空");
+        }
+        if (request.getItems().size() > maxPresignBatchSize) {
+            return AjaxResult.error("单批申请数量超过上限: " + maxPresignBatchSize);
         }
         try {
-            String objectName = ossBridgeUploadUtil.validateObjectName(request.get("objectName"));
-            MultipartFile ossZipFile = ossBridgeUploadUtil.createMultipartFile(objectName);
-            Map<String, Object> result = fileMapService.handleDiseasePhotosZip(ossZipFile);
-
-            @SuppressWarnings("unchecked")
-            List<Map<String, String>> failures = (List<Map<String, String>>) result.get("failures");
-            // 全部图片均未成功处理时回滚，OSS 临时 ZIP 保留以便排查或重试
-            if (result.get("successCount") != null
-                    && (Integer) result.get("successCount") == 0
-                    && failures != null && !failures.isEmpty()) {
-                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-                return AjaxResult.error("无图片处理成功", result);
-            }
-            ossBridgeUploadUtil.deleteObjectAfterTransactionCommit(objectName);
-            return AjaxResult.success("处理完成", result);
+            return AjaxResult.success("签发成功", ossV2AttachmentService.presignBatch(request.getItems()));
         } catch (Exception e) {
-            log.error("从OSS处理病害照片失败", e);
-            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-            return AjaxResult.error("处理病害照片失败: " + e.getMessage());
+            log.error("OSS 预签名申请失败", e);
+            return AjaxResult.error("OSS 预签名申请异常: " + e.getMessage());
+        }
+    }
+
+    /**
+     * V2 增量附件直传阿里云 OSS：批量确认直传完成并登记 bi_file_map / bi_file_upload_registry。
+     * 请求体：{"items":[{"uploadUuid":"...","objectKey":"v2-attachment/...","fileName":"a.jpg"}]}
+     */
+    @PostMapping("/sync/attachment/oss/confirm")
+    @ResponseBody
+    @ApiOperation("批量确认阿里云OSS直传完成")
+    public AjaxResult confirmOssAttachments(@RequestBody(required = false) OssConfirmRequestDto request) {
+        if (request == null || request.getItems() == null || request.getItems().isEmpty()) {
+            return AjaxResult.error("items 不能为空");
+        }
+        if (request.getItems().size() > maxPresignBatchSize) {
+            return AjaxResult.error("单批确认数量超过上限: " + maxPresignBatchSize);
+        }
+        try {
+            return AjaxResult.success("确认完成", ossV2AttachmentService.confirmBatch(request.getItems()));
+        } catch (Exception e) {
+            log.error("OSS 直传确认失败", e);
+            return AjaxResult.error("OSS 直传确认异常: " + e.getMessage());
         }
     }
 }

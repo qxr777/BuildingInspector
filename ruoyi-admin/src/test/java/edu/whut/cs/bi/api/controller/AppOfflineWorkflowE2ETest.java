@@ -6,10 +6,7 @@ import com.ruoyi.RuoYiApplication;
 import com.ruoyi.common.core.domain.AjaxResult;
 import edu.whut.cs.bi.biz.config.MinioConfig;
 import edu.whut.cs.bi.biz.domain.AssessAbsentMark;
-import edu.whut.cs.bi.biz.domain.AssessBridgeResult;
-import edu.whut.cs.bi.biz.domain.AssessElementResult;
 import edu.whut.cs.bi.biz.domain.AssessManualInput;
-import edu.whut.cs.bi.biz.domain.AssessUnitResult;
 import edu.whut.cs.bi.biz.domain.Attachment;
 import edu.whut.cs.bi.biz.domain.BiObject;
 import edu.whut.cs.bi.biz.domain.Building;
@@ -19,15 +16,11 @@ import edu.whut.cs.bi.biz.domain.DiseaseType;
 import edu.whut.cs.bi.biz.domain.Element;
 import edu.whut.cs.bi.biz.domain.FileMap;
 import edu.whut.cs.bi.biz.domain.SpanElementPart;
-import edu.whut.cs.bi.biz.domain.SpanEvaluation;
 import edu.whut.cs.bi.biz.domain.Task;
 import edu.whut.cs.bi.biz.domain.vo.SqliteVo;
 import edu.whut.cs.bi.biz.domain.vo.UploadItemResultVo;
 import edu.whut.cs.bi.biz.mapper.AssessAbsentMarkMapper;
-import edu.whut.cs.bi.biz.mapper.AssessBridgeResultMapper;
-import edu.whut.cs.bi.biz.mapper.AssessElementResultMapper;
 import edu.whut.cs.bi.biz.mapper.AssessManualInputMapper;
-import edu.whut.cs.bi.biz.mapper.AssessUnitResultMapper;
 import edu.whut.cs.bi.biz.mapper.AttachmentMapper;
 import edu.whut.cs.bi.biz.mapper.BiObjectMapper;
 import edu.whut.cs.bi.biz.mapper.BuildingMapper;
@@ -37,10 +30,8 @@ import edu.whut.cs.bi.biz.mapper.DiseaseTypeMapper;
 import edu.whut.cs.bi.biz.mapper.ElementMapper;
 import edu.whut.cs.bi.biz.mapper.FileMapMapper;
 import edu.whut.cs.bi.biz.mapper.SpanElementPartMapper;
-import edu.whut.cs.bi.biz.mapper.SpanEvaluationMapper;
 import edu.whut.cs.bi.biz.mapper.TaskMapper;
 import edu.whut.cs.bi.biz.service.impl.SqliteService;
-import edu.whut.cs.bi.biz.service.std.evaluation.Assess5230CalculateService;
 import io.minio.MinioClient;
 import io.minio.StatObjectArgs;
 import org.junit.jupiter.api.AfterEach;
@@ -86,7 +77,6 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -145,8 +135,6 @@ public class AppOfflineWorkflowE2ETest {
     private SqliteService sqliteService;
 
     @Autowired
-    private Assess5230CalculateService calculateService;
-    @Autowired
     private BuildingMapper buildingMapper;
     @Autowired
     private BiObjectMapper biObjectMapper;
@@ -170,14 +158,6 @@ public class AppOfflineWorkflowE2ETest {
     private AssessManualInputMapper manualInputMapper;
     @Autowired
     private AssessAbsentMarkMapper absentMarkMapper;
-    @Autowired
-    private AssessElementResultMapper elementResultMapper;
-    @Autowired
-    private SpanEvaluationMapper spanEvaluationMapper;
-    @Autowired
-    private AssessUnitResultMapper unitResultMapper;
-    @Autowired
-    private AssessBridgeResultMapper bridgeResultMapper;
     @Autowired
     private MinioClient minioClient;
     @Autowired
@@ -406,96 +386,7 @@ public class AppOfflineWorkflowE2ETest {
         assertMinioObjectExists(photoItem.getMinioId());
         assertMinioObjectExists(photoItem.getThumbMinioId());
 
-        // ---------- 阶段6：后端内部触发 5230 评定（App 不调 calculate） ----------
-        Map<String, Object> calc = calculateService.calculate(taskId, "backend-system");
-        assertEquals(2, calc.get("unitCount"));
-        assertEquals(4, calc.get("spanCount"));
-        assertEquals(2, calc.get("elementRowCount"), "真实 slab 构件 + 幻影支座各一行");
-
-        // 桥跨级：单元1第1跨 70.0/3类，其余三空跨 100.0/1类
-        List<SpanEvaluation> spans = spanEvaluationMapper.selectByTaskId(taskId);
-        assertEquals(4, spans.size());
-        SpanEvaluation damagedSpan = spans.stream()
-                .filter(s -> u1s1Node.getId().equals(s.getSpanId())).findFirst().orElseThrow();
-        assertEquals("B01", damagedSpan.getBridgeType());
-        assertEquals(0, new BigDecimal("70.0").compareTo(damagedSpan.getBsci()));
-        assertEquals(3, damagedSpan.getSpanLevel());
-        assertEquals(0, damagedSpan.getOverrideFlag());
-        assertEquals(3, spans.stream().filter(s -> s.getSpanLevel() == 1
-                && s.getBsci().compareTo(new BigDecimal("100.0")) == 0).count(),
-                "其余三跨应为健康 100.0/1类");
-
-        // 单元级：单元1 跨间插值 72.5/3类；单元2 等级一致 100/1类
-        List<AssessUnitResult> units = unitResultMapper.selectByTaskId(taskId);
-        assertEquals(2, units.size());
-        AssessUnitResult unit1 = units.stream()
-                .filter(u -> u1Node.getId().equals(u.getUnitId())).findFirst().orElseThrow();
-        assertEquals("INTERP", unit1.getCombineMode());
-        assertEquals(3, unit1.getBcl());
-        assertEquals(0, new BigDecimal("72.5").compareTo(unit1.getBci()));
-        assertEquals(2, unit1.getSpanCount());
-        assertEquals(0, new BigDecimal("85.0").compareTo(unit1.getBsciAvg()));
-        AssessUnitResult unit2 = units.stream()
-                .filter(u -> !u1Node.getId().equals(u.getUnitId())).findFirst().orElseThrow();
-        assertEquals("EQUAL", unit2.getCombineMode());
-        assertEquals(1, unit2.getBcl());
-        assertEquals(0, new BigDecimal("100.0").compareTo(unit2.getBci()));
-
-        // 全桥：3.4.4 最差单元直通
-        AssessBridgeResult bridge = bridgeResultMapper.selectByTaskId(taskId);
-        assertNotNull(bridge);
-        assertEquals("WORST_UNIT", bridge.getCombineMode());
-        assertEquals(u1Node.getId(), bridge.getWorstUnitId());
-        assertEquals(rootNode.getId(), bridge.getRootObjectId());
-        assertEquals(3, bridge.getBcl());
-        assertEquals(0, new BigDecimal("72.5").compareTo(bridge.getBci()));
-        assertEquals(3, bridge.getLayeredBcl());
-        assertEquals(0, new BigDecimal("72.5").compareTo(bridge.getLayeredBci()));
-        assertNull(bridge.getSingleControlHits());
-
-        // 构件级结果：slab ESDI=2(自动)/EDI=2/EFI=1/ECI=3/ECL3；幻影支座 ABSENT/EDI=3
-        List<AssessElementResult> elementRows = elementResultMapper.selectByTaskId(taskId);
-        assertEquals(2, elementRows.size());
-        AssessElementResult slabRow = elementRows.stream()
-                .filter(r -> slabNode.getId().equals(r.getPartId())).findFirst().orElseThrow();
-        assertEquals("slab", slabRow.getPartKey());
-        assertEquals("superstructure", slabRow.getLayerKey());
-        assertEquals(elemUuid, slabRow.getElementUuid());
-        assertEquals(2, slabRow.getEsdi());
-        assertEquals(2, slabRow.getEdi());
-        assertEquals(1, slabRow.getEfi());
-        assertEquals(3, slabRow.getEci());
-        assertEquals(3, slabRow.getEcl());
-        assertEquals(1, slabRow.getIsMain());
-        assertEquals(0, slabRow.getAbsentFlag());
-        assertEquals("AUTO", slabRow.getEsdiSource());
-        AssessElementResult phantom = elementRows.stream()
-                .filter(r -> r.getAbsentFlag() == 1).findFirst().orElseThrow();
-        assertEquals("bearing", phantom.getPartKey());
-        assertNull(phantom.getPartId());
-        assertEquals(3, phantom.getEdi());
-        assertEquals(3, phantom.getEci());
-        assertEquals(3, phantom.getEcl());
-        assertEquals("ABSENT", phantom.getEsdiSource());
-
-        // 结果/输入回查（App 展示评级只读调用的同一装配）
-        Map<String, Object> resultView = calculateService.getResult(taskId);
-        assertNotNull(resultView.get("bridge"));
-        assertEquals(2, ((List<?>) resultView.get("units")).size());
-        assertEquals(4, ((List<?>) resultView.get("spans")).size());
-        assertEquals(2, ((List<?>) resultView.get("elements")).size());
-        Map<String, Object> inputs = calculateService.getInputs(taskId);
-        assertEquals(1, ((List<?>) inputs.get("manualInputs")).size());
-        assertEquals(1, ((List<?>) inputs.get("absentMarks")).size());
-
-        // 重算幂等：四表先删后插，行数不翻倍，结果不变
-        Map<String, Object> recalc = calculateService.calculate(taskId, "backend-system");
-        assertEquals(2, recalc.get("elementRowCount"));
-        assertEquals(4, spanEvaluationMapper.selectByTaskId(taskId).size());
-        assertEquals(2, unitResultMapper.selectByTaskId(taskId).size());
-        assertNotNull(bridgeResultMapper.selectByTaskId(taskId));
-        assertEquals(0, new BigDecimal("72.5")
-                .compareTo(bridgeResultMapper.selectByTaskId(taskId).getBci()));
+        // 注：5230 评定计算引擎与四张结果表已从当前分支清理，本测试仅覆盖 App 两批离线同步 + 附件预上传 + 人工判定落库。
     }
 
     // ---------- App 端模拟辅助 ----------

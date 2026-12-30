@@ -13,7 +13,6 @@
 |---|---|---|---|---|
 | 用户包 user.db | 手动 POST 或 sync 成功闭环（REQ-PKG-301） | 14 | 用户可见项目→任务→桥梁的全部业务数据 + 5230 人工三表 | `user_{userId}.db`（:123） |
 | 通用字典包 common | POST `/api/v2/common/sqlite` | 11 | 仅 5230-2026 字典与绑定 | `common_base.db`（:156） |
-| 单桥包 | POST `/api/v2/building/{id}/package` | 7（.db 数据块，随 ZIP 附件包发布） | 单桥检查链数据 | building 临时文件 |
 
 ## 2. 包内容（REQ-PKG-101~107）
 
@@ -42,8 +41,8 @@
 - 代码锚点：doGenerateCommonBaseSqlite :290-343（过滤注释 :291-292；建表 :325-328）
 - 测试锚点：SqliteServiceTest（5230 过滤断言）
 
-#### REQ-PKG-103 单桥包 7 表
-- ACTIVE ｜ P1 ｜ CODE ｜ 普遍式：单桥 .db 数据块应恰好包含 bi_object、bi_element、
+#### REQ-PKG-103 单桥包 7 表（已清理）
+- REMOVED ｜ P1 ｜ CODE ｜ 已移除单桥 ZIP 接口、BuildingPackage 映射及 doGenerateBuildingSqlite。原说明：单桥 .db 数据块应恰好包含 bi_object、bi_element、
 bi_attachment、bi_disease、bi_disease_detail、bi_file_map、bi_span_element_part 7 张表，
 数据经 exportInspectionData 限定单桥；ZIP 附件包由 BuildingService 装配与登记。
 - 代码锚点：doGenerateBuildingSqlite :275-288（清单 :282-283）；ZIP 端点
@@ -143,7 +142,7 @@ generateUserSqliteSync 重建用户包、更新 bi_user_sqlite，并在响应 da
 
 #### REQ-PKG-303 手动触发与查询端点
 - ACTIVE ｜ P1 ｜ CODE ｜ 普遍式：系统应提供 GET/POST `/api/v2/user/{id}/sqlite`（查询当前包/
-手动重生成）、POST `/api/v2/common/sqlite`、GET/POST `/api/v2/building/{id}/package`；查询无包
+手动重生成）、POST `/api/v2/common/sqlite`（单桥 ZIP 接口已移除）；查询无包
 时返回业务错误信封（HTTP 投影与权限见 [06](06-data-api-contract.md)）。
 - 代码锚点：ApiControllerV2:62-76、:81-90、:96-121、:126-139
 - 测试锚点：ApiControllerV2Test 21 例
@@ -159,7 +158,7 @@ generateUserSqliteSync 重建用户包、更新 bi_user_sqlite，并在响应 da
 |---|---|---|---|
 | REQ-PKG-101 | doGenerateUserSqlite :209-273 | SqliteServiceTest、E2E-APP-001 | 单测+E2E |
 | REQ-PKG-102 | doGenerateCommonBaseSqlite :290-343 | SqliteServiceTest | 单测 |
-| REQ-PKG-103 | doGenerateBuildingSqlite :275-288 | SqliteServiceTest | 单测 |
+| REQ-PKG-103 | 已清理 | 已清理 | — |
 | REQ-PKG-104 | 三个建表清单 | SqliteServiceTest、E2E-APP-001 | 单测+E2E |
 | REQ-PKG-105 | insert* 导出方法 | E2E-APP-001 Stage 1、app-end 样例库 | E2E |
 | REQ-PKG-106 | exportInspectionData :345-364 | SqliteServiceTest | 单测 |

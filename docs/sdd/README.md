@@ -12,16 +12,16 @@
 2. **怎样算做对了**——每条需求带 EARS 句式的可验证验收准则（GIVEN/WHEN/THEN、阈值、错误信封）；
 3. **如何证明做对了**——标准条款 ↔ 需求 ↔ 代码符号 ↔ 测试用例双向追溯（见 [07](07-verification-traceability.md)）。
 
-本规格集**不回答**"怎么实现/怎么对接"：载荷字段全表、SQLite DDL、curl/Vue 示例、时序图、FAQ
-属于两份开发指南，见下节边界。
+本规格集**不回答**"怎么实现/怎么对接"：载荷字段全表、SQLite DDL、后端十二段实现、curl/Vue 示例、FAQ
+统一以 [APP 离线同步开发指南](../../doc/APP%20离线同步开发指南.md)（v2.0 前后端统一版）为准。
 
 ## 2. 与既有文档的关系与权威边界
 
-| 维度 | 本规格集（docs/sdd） | [后端数据同步开发指南](../../doc/后端数据同步开发指南.md) v1.5 | [APP 离线同步开发指南](../../doc/APP%20离线同步开发指南.md) v1.6 |
-|---|---|---|---|
-| 核心问题 | 应做什么、验收标准、追溯 | 后端怎么实现、怎么运维 | App 怎么对接、字段怎么填 |
-| 典型内容 | EARS 需求、公式、硬拒绝/幂等规则、锚点、golden 算例 | 十二段实现细节、SQL 治理、E2E 执行、调试 | 载荷字段全表、SQLite DDL、HTTP/Vue 示例、FAQ |
-| 变更触发 | 行为/规则/契约变化 | 实现方式变化 | 对接方式变化 |
+| 维度 | 本规格集（docs/sdd） | [APP 离线同步开发指南](../../doc/APP%20离线同步开发指南.md) v2.0（前后端统一版） |
+|---|---|---|
+| 核心问题 | 应做什么、验收标准、追溯 | App 怎么对接、后端怎么实现、怎么运维与联调 |
+| 典型内容 | EARS 需求、公式、硬拒绝/幂等规则、锚点、golden 算例 | 载荷字段全表、真实 SQLite DDL、十二段管线、SQL 治理、E2E 执行、Vue 示例、FAQ |
+| 变更触发 | 行为/规则/契约变化 | 实现方式或对接方式变化 |
 
 **冲突裁决**：规则冲突时以"规格＋代码＋E2E"为准；指南落后于规格时，在本集 README 兼容矩阵中标
 "待吸收"，并按第 7 节流程回改指南。规格正文只放列名级表格与代码锚点，不放完整 JSON 载荷与 DDL。
@@ -35,7 +35,7 @@
 | [02-assessment-engine-spec.md](02-assessment-engine-spec.md) | 5230 四级评定引擎（3.2/3.3/B.1.3/3.4） | REQ-EVAL-101~801 |
 | [03-sync-pipeline-spec.md](03-sync-pipeline-spec.md) | sync/upload 十二段管线 | REQ-SYNC-101~504 |
 | [04-attachment-spec.md](04-attachment-spec.md) | 通道 A 附件预上传与同步 | REQ-ATT-101~404 |
-| [05-offline-package-spec.md](05-offline-package-spec.md) | user/common/单桥三类离线包 | REQ-PKG-101~303 |
+| [05-offline-package-spec.md](05-offline-package-spec.md) | user/common 两类离线包（单桥 ZIP 已清理） | REQ-PKG-101~303 |
 | [06-data-api-contract.md](06-data-api-contract.md) | API 端点、认证域、错误信封 | REQ-API-101~307 |
 | [07-verification-traceability.md](07-verification-traceability.md) | golden 算例、T1/T2/T3 追溯矩阵、验证命令 | — |
 

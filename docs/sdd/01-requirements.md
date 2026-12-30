@@ -57,7 +57,7 @@
 #### REQ-BIZ-004 三类离线包与同步后闭环重打包
 - ACTIVE ｜ P1 ｜ 来源：CODE ｜ 事件式
 - 需求陈述：当用户拉取或 sync/upload 全段成功时，系统应生成/重建用户级 user.db（14 表）并返回下载
-  信息；并提供 common 字典包与单桥 ZIP 包（详见 [05](05-offline-package-spec.md)）。
+  信息；并提供 common 字典包（单桥 ZIP 包已清理，详见 [05](05-offline-package-spec.md)）。
 - 验收准则：sync/upload 成功响应 data 为重打包后的 SqliteVo；包内业务行带 server_id 且
   is_offline_data=0；四张评定结果表不出任何包。
 - 代码锚点：`SqliteService#generateUserSqliteSync`（bi-biz `service/impl/SqliteService.java:114`）；

@@ -101,7 +101,7 @@ List<Map>），本期不引入响应 DTO；字段增删以服务层装配 + E2E 
 #### REQ-API-204 离线包触发/查询端点族
 - ACTIVE ｜ P1 ｜ CODE ｜ 普遍式：系统应提供 GET/POST
 `/api/v2/user/{id}/sqlite`（查询当前包/立即重生成；未生成返回"未生成或不存在"）、POST
-`/api/v2/common/sqlite`、GET/POST `/api/v2/building/{id}/package`；buildingId 为空返回
+`/api/v2/common/sqlite`（单桥 ZIP 接口已清理）；
 "参数错误"。
 - 代码锚点：:62-76、:81-90、:96-121、:126-139
 - 测试锚点：ApiControllerV2Test 21 例

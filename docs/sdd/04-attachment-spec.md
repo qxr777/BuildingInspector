@@ -154,7 +154,7 @@ bi_attachment 业务行只在 sync 第 8 段按 type 路由写入（REQ-SYNC-305
 - ACTIVE ｜ P0 ｜ DEC:v1.2 ｜ 状态式：通道 A 依赖 bi_file_upload_registry 及
 bi_file_map.offline_uuid 唯一键等 DDL；未执行对应"部分"DDL 的环境不得开启通道 A 流量
 （生产 DDL 由人工执行，见 [00 §4](00-overview.md) DDL 治理）。
-- 代码锚点：唯一键冲突处理 :124-137（以 uk 存在为前提）；DDL 位置见后端数据同步开发指南
+- 代码锚点：唯一键冲突处理 :124-137（以 uk 存在为前提）；DDL 位置见 [APP 离线同步开发指南 §10](../../doc/APP%20离线同步开发指南.md)
 - 测试锚点：测试环境 all_in_one DDL 预检（07 §1）
 
 ## 篇末追溯矩阵

@@ -65,7 +65,7 @@ JTG/T H21—2011（标准元数据见 `bi-biz/src/main/resources/std/5230-2026/m
    ┌──────────────┼──────────────────────────┐
    ▼              ▼                            ▼
 5230 引擎    sync/upload 十二段管线       SqliteService 离线包
-(四级纯计算)  → 幂等回写 MySQL            → MinIO(user/common/单桥)
+(四级纯计算)  → 幂等回写 MySQL            → MinIO(user/common)
                 → 附件第8段挂接            附件预上传 → MinIO + bi_file_map
                 │                            (+bi_file_upload_registry)
                 ▼
@@ -107,7 +107,7 @@ JTG/T H21—2011（标准元数据见 `bi-biz/src/main/resources/std/5230-2026/m
 | BCI/BCL | 评定单元或全桥的技术状况指数/等级 |
 | 人工三表 | bi_assess_manual_input / absent_mark / single_control_mark |
 | 结果四表 | bi_assess_element_result、bi_span_evaluation（复用并补 unit_id）、bi_assess_unit_result、bi_assess_bridge_result |
-| 三类离线包 | user 包（14 表业务数据）、common 包（11 表 5230 字典）、单桥包（7 表 ZIP） |
+| 两类离线包 | user 包（14 表业务数据）、common 包（11 表 5230 字典）；单桥 ZIP 已清理 |
 | 通道 A / B | A＝附件预上传 + sync 元数据挂接（在役）；B＝/oss ZIP 批量通道（端点保留，暂停） |
 | 锚定 | bi_span_element_part 的 (element, span, part) 三元组把构件归入具体桥跨的部件 |
 | golden | 标准附录 C 官方算例的手算期望值，用作公式类需求的验收物证 |

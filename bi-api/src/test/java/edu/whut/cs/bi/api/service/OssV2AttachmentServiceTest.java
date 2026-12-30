@@ -1,0 +1,224 @@
+package edu.whut.cs.bi.api.service;
+
+import com.aliyun.oss.OSS;
+import com.aliyun.oss.model.GeneratePresignedUrlRequest;
+import com.aliyun.oss.model.ObjectMetadata;
+import edu.whut.cs.bi.api.dto.OssConfirmRequestDto;
+import edu.whut.cs.bi.api.dto.OssPresignRequestDto;
+import edu.whut.cs.bi.api.vo.OssPresignItemVo;
+import edu.whut.cs.bi.biz.domain.FileMap;
+import edu.whut.cs.bi.biz.domain.FileUploadRegistry;
+import edu.whut.cs.bi.biz.domain.vo.BatchUploadResultVo;
+import edu.whut.cs.bi.biz.domain.vo.UploadItemResultVo;
+import edu.whut.cs.bi.biz.mapper.FileMapMapper;
+import edu.whut.cs.bi.biz.mapper.FileUploadRegistryMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.net.URL;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class OssV2AttachmentServiceTest {
+
+    @InjectMocks
+    private OssV2AttachmentService service;
+
+    @Mock
+    private FileUploadRegistryMapper registryMapper;
+
+    @Mock
+    private FileMapMapper fileMapMapper;
+
+    @Mock
+    private OSS mockPublicOss;
+
+    @Mock
+    private OSS mockBackendOss;
+
+    private OssV2AttachmentService spyService;
+
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(service, "enabled", true);
+        ReflectionTestUtils.setField(service, "endpoint", "http://localhost:9001");
+        ReflectionTestUtils.setField(service, "internalEndpoint", "http://localhost:9001");
+        ReflectionTestUtils.setField(service, "useInternalEndpoint", true);
+        ReflectionTestUtils.setField(service, "bucketName", "test-bucket");
+        ReflectionTestUtils.setField(service, "objectPrefix", "v2-attachment/");
+        ReflectionTestUtils.setField(service, "publicUrlPrefix", "http://localhost:9001/test-bucket");
+        ReflectionTestUtils.setField(service, "presignExpireSeconds", 900L);
+        ReflectionTestUtils.setField(service, "maxFileBytes", 20971520L);
+        spyService = spy(service);
+    }
+
+    @Test
+    void testPresignBatch_IdempotentExistsAndNewAndInvalidAndDuplicate() throws Exception {
+        String existingUuid = "4f8a5d2c9b7e4f1a8c3d6e5b0a2947d1";
+        String newUuid = "9c2b1e0a7d4f41b2a8c3d6e5b0a2947d";
+
+        FileUploadRegistry reg = new FileUploadRegistry();
+        reg.setUploadUuid(existingUuid);
+        reg.setFileMapId(100L);
+        reg.setThumbFileMapId(null);
+
+        FileMap existingMap = new FileMap();
+        existingMap.setId(100);
+        existingMap.setNewName("oss://v2-attachment/" + existingUuid + ".jpg");
+
+        when(registryMapper.selectByUploadUuid(existingUuid)).thenReturn(reg);
+        when(fileMapMapper.selectFileMapById(100L)).thenReturn(existingMap);
+        when(registryMapper.selectByUploadUuid(newUuid)).thenReturn(null);
+        doReturn(mockPublicOss).when(spyService).getPublicOssClient();
+        when(mockPublicOss.generatePresignedUrl(any(GeneratePresignedUrlRequest.class)))
+                .thenReturn(new URL("http://localhost:9001/test-bucket/v2-attachment/" + newUuid + ".jpg?sig=1"));
+
+        OssPresignRequestDto.Item i1 = new OssPresignRequestDto.Item();
+        i1.setUploadUuid(existingUuid);
+        i1.setFileName("a.jpg");
+
+        OssPresignRequestDto.Item i2 = new OssPresignRequestDto.Item();
+        i2.setUploadUuid(newUuid);
+        i2.setFileName("b.jpg");
+        i2.setContentType("image/jpeg");
+
+        OssPresignRequestDto.Item i3 = new OssPresignRequestDto.Item();
+        i3.setUploadUuid(newUuid); // duplicate
+        i3.setFileName("b2.jpg");
+
+        OssPresignRequestDto.Item i4 = new OssPresignRequestDto.Item();
+        i4.setUploadUuid("bad-uuid");
+        i4.setFileName("c.jpg");
+
+        List<OssPresignItemVo> results = spyService.presignBatch(Arrays.asList(i1, i2, i3, i4));
+
+        assertEquals(4, results.size());
+        assertEquals(OssPresignItemVo.STATUS_EXISTS, results.get(0).getStatus());
+        assertEquals(100L, results.get(0).getMinioId());
+        assertTrue(results.get(0).getPublicUrl().contains(existingUuid + ".jpg"));
+
+        assertEquals(OssPresignItemVo.STATUS_PRESIGNED, results.get(1).getStatus());
+        assertEquals("v2-attachment/" + newUuid + ".jpg", results.get(1).getObjectKey());
+        assertNotNull(results.get(1).getUploadUrl());
+
+        assertEquals(OssPresignItemVo.STATUS_FAILED, results.get(2).getStatus());
+        assertTrue(results.get(2).getError().contains("重复"));
+
+        assertEquals(OssPresignItemVo.STATUS_FAILED, results.get(3).getStatus());
+        assertTrue(results.get(3).getError().contains("非法"));
+    }
+
+    @Test
+    void testConfirmBatch_HappyPathWritesOssPrefix() {
+        String uuid = "11112222333344445555666677778888";
+        String key = "v2-attachment/" + uuid + ".jpg";
+
+        ObjectMetadata meta = mock(ObjectMetadata.class);
+        when(meta.getContentLength()).thenReturn(204800L);
+        when(meta.getContentType()).thenReturn("image/jpeg");
+
+        doReturn(mockBackendOss).when(spyService).getBackendOssClient();
+        when(mockBackendOss.doesObjectExist("test-bucket", key)).thenReturn(true);
+        when(mockBackendOss.getObjectMetadata("test-bucket", key)).thenReturn(meta);
+        when(registryMapper.selectByUploadUuid(uuid)).thenReturn(null);
+        when(fileMapMapper.insertFileMap(any(FileMap.class))).thenAnswer(inv -> {
+            FileMap fm = inv.getArgument(0);
+            fm.setId(555);
+            return 1;
+        });
+
+        OssConfirmRequestDto.Item item = new OssConfirmRequestDto.Item();
+        item.setUploadUuid(uuid);
+        item.setObjectKey(key);
+        item.setFileName("crack.jpg");
+
+        BatchUploadResultVo batch = spyService.confirmBatch(Collections.singletonList(item));
+        assertEquals(1, batch.getSuccessCount());
+        assertEquals(0, batch.getFailureCount());
+        UploadItemResultVo out = batch.getItems().get(0);
+        assertEquals(UploadItemResultVo.STATUS_SUCCESS, out.getStatus());
+        assertEquals(555L, out.getMinioId());
+        assertNull(out.getThumbMinioId());
+
+        ArgumentCaptor<FileMap> fmCap = ArgumentCaptor.forClass(FileMap.class);
+        verify(fileMapMapper).insertFileMap(fmCap.capture());
+        assertEquals("oss://" + key, fmCap.getValue().getNewName());
+        assertEquals("jpg", fmCap.getValue().getFileType());
+    }
+
+    @Test
+    void testConfirmBatch_RejectsPathTraversalAndMissingObject() {
+        String uuid = "aaaa2222333344445555666677778888";
+        when(registryMapper.selectByUploadUuid(uuid)).thenReturn(null);
+
+        OssConfirmRequestDto.Item badKey = new OssConfirmRequestDto.Item();
+        badKey.setUploadUuid(uuid);
+        badKey.setObjectKey("v2-attachment/../secret.jpg");
+        badKey.setFileName("secret.jpg");
+
+        BatchUploadResultVo batch = spyService.confirmBatch(Collections.singletonList(badKey));
+        assertEquals(1, batch.getFailureCount());
+        assertTrue(batch.getItems().get(0).getError().contains("不合法"));
+    }
+
+    @Test
+    void testConfirmBatch_DuplicateKeyCompensatesAndReturnsWinner() {
+        String uuid = "bbbb2222333344445555666677778888";
+        String key = "v2-attachment/" + uuid + ".jpg";
+
+        ObjectMetadata meta = mock(ObjectMetadata.class);
+        when(meta.getContentLength()).thenReturn(1024L);
+        when(meta.getContentType()).thenReturn("image/jpeg");
+
+        doReturn(mockBackendOss).when(spyService).getBackendOssClient();
+        when(mockBackendOss.doesObjectExist("test-bucket", key)).thenReturn(true);
+        when(mockBackendOss.getObjectMetadata("test-bucket", key)).thenReturn(meta);
+
+        FileUploadRegistry winner = new FileUploadRegistry();
+        winner.setUploadUuid(uuid);
+        winner.setFileMapId(777L);
+        when(registryMapper.selectByUploadUuid(uuid)).thenReturn(null, winner);
+        when(fileMapMapper.insertFileMap(any(FileMap.class))).thenAnswer(inv -> {
+            FileMap fm = inv.getArgument(0);
+            fm.setId(888);
+            return 1;
+        });
+        when(registryMapper.insertFileUploadRegistry(any(FileUploadRegistry.class)))
+                .thenThrow(new DuplicateKeyException("dup"));
+
+        FileMap winnerMap = new FileMap();
+        winnerMap.setId(777);
+        when(fileMapMapper.selectFileMapById(777L)).thenReturn(winnerMap);
+
+        OssConfirmRequestDto.Item item = new OssConfirmRequestDto.Item();
+        item.setUploadUuid(uuid);
+        item.setObjectKey(key);
+        item.setFileName("dup.jpg");
+
+        BatchUploadResultVo batch = spyService.confirmBatch(Collections.singletonList(item));
+        assertEquals(1, batch.getExistsCount());
+        assertEquals(777L, batch.getItems().get(0).getMinioId());
+        verify(fileMapMapper).deleteFileMapById(eq(888L));
+    }
+}

@@ -188,3 +188,17 @@ bi:
       max-file-bytes: 20971520     # 单文件硬上限 20MB（App 端压缩目标 ≤1MB，服务端仅兜底）
       max-batch-size: 20          # 批量预上传单批文件数硬上限（App 建议 ≤8）
       thumbnail-enabled: true     # 服务端缩略图开关，紧急情况可关闭
+
+# V2 增量附件直传阿里云 OSS（存量 MinIO 保留不动，零 MySQL schema 改动）
+# AccessKey 由部署环境 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET 提供，切勿写入仓库。
+oss:
+  v2-attachment:
+    enabled: false
+    endpoint: https://oss-cn-beijing.aliyuncs.com
+    internal-endpoint: https://oss-cn-beijing-internal.aliyuncs.com
+    use-internal-endpoint: true
+    bucket-name: bi-upload-large
+    object-prefix: v2-attachment/
+    public-url-prefix: ""
+    presign-expire-seconds: 900
+    max-presign-batch-size: 50

@@ -14,7 +14,7 @@
 | L2 E2E | `@SpringBootTest(classes=RuoYiApplication.class)` + `@Tag("E2E")`，真实 MySQL/MinIO/SQLite，部分类 MockMvc | docker MySQL 3307 + MinIO 9000 | 装配、落库、管线、HTTP 投影、现场全链（41 例，见 §4） |
 | L3 手工抽检 | 真实 HTTP 脚本（仓库外）/ 接口工具 | 本地起服 8088 | 权限点、端到端真实 JWT/Shiro 链路 |
 
-### 1.2 环境前置（与[后端数据同步开发指南 §6.2](../../doc/后端数据同步开发指南.md) 同源）
+### 1.2 环境前置（与 [APP 离线同步开发指南 §10/§11](../../doc/APP%20离线同步开发指南.md) 同源）
 
 - docker `seedfix`：MySQL 端口 **3307**、库 `bi_test`，依次导入 bi_schema → ry →
   `sql/test_env_all_in_one.sql`（**跑两遍**），并已执行：

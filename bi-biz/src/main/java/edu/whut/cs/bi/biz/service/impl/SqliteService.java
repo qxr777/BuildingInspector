@@ -272,21 +272,6 @@ public class SqliteService {
         return tempFile;
     }
 
-    public File doGenerateBuildingSqlite(Long buildingId) throws Exception {
-        Building building = buildingMapper.selectBuildingById(buildingId);
-        if (building == null)
-            return null;
-
-        File tempFile = File.createTempFile("building_" + buildingId + "_", ".db");
-        try (Connection conn = connect(tempFile)) {
-            createTables(conn, "bi_object", "bi_element", "bi_attachment", "bi_disease", "bi_disease_detail",
-                    "bi_file_map", "bi_span_element_part");
-            exportInspectionData(conn, Collections.singletonList(buildingId));
-            conn.commit();
-        }
-        return tempFile;
-    }
-
     private File doGenerateCommonBaseSqlite() throws Exception {
         // 1. 获取基础数据：仅下发 JTG/T 5230—2026 新规范字典（旧 H21 模板/病害类型/标度不下发）。
         //    4 张绑定表(lo/md/rss)无 std_version 列且种子只含 5230 数据，全量即 5230。
@@ -513,7 +498,7 @@ public class SqliteService {
                         "CREATE TABLE IF NOT EXISTS bi_file_map (id INTEGER PRIMARY KEY, old_name TEXT, new_name TEXT, create_time TEXT, update_time TEXT, create_by TEXT, file_type TEXT)");
             if (set.contains("bi_attachment"))
                 s.execute(
-                        "CREATE TABLE IF NOT EXISTS bi_attachment (offline_uuid TEXT PRIMARY KEY, server_id INTEGER, name TEXT, subject_id INTEGER, type INTEGER, del_flag TEXT, create_by TEXT, create_time TEXT, update_by TEXT, update_time TEXT, weight REAL, minio_id INTEGER, thumb_minio_id INTEGER, offline_subject_uuid TEXT, is_offline_data INTEGER DEFAULT 0, offline_deleted INTEGER DEFAULT 0)");
+                        "CREATE TABLE IF NOT EXISTS bi_attachment (offline_uuid TEXT PRIMARY KEY, server_id INTEGER, name TEXT, subject_id INTEGER, type INTEGER, del_flag TEXT, create_by TEXT, create_time TEXT, update_by TEXT, update_time TEXT, weight REAL, minio_id INTEGER, thumb_minio_id INTEGER, offline_subject_uuid TEXT, upload_uuid TEXT, is_offline_data INTEGER DEFAULT 0, offline_deleted INTEGER DEFAULT 0)");
             if (set.contains("bi_disease_detail"))
                 s.execute(
                         "CREATE TABLE IF NOT EXISTS bi_disease_detail (offline_uuid TEXT PRIMARY KEY, server_id INTEGER, disease_id INTEGER, reference1_location TEXT, reference1_location_start REAL, reference1_location_end REAL, reference2_location TEXT, reference2_location_start REAL, reference2_location_end REAL, length1 REAL, length2 REAL, length3 REAL, width REAL, height_depth REAL, crack_width REAL, area_length REAL, area_width REAL, area_identifier INTEGER, deformation REAL, angle INTEGER, numerator_ratio INTEGER, denominator_ratio INTEGER, length_range_start REAL, length_range_end REAL, width_range_start REAL, width_range_end REAL, height_depth_range_start REAL, height_depth_range_end REAL, crack_width_range_start REAL, crack_width_range_end REAL, area_range_start REAL, area_range_end REAL, deformation_range_start REAL, deformation_range_end REAL, angle_range_start REAL, angle_range_end REAL, other TEXT, disease_uuid TEXT, is_offline_data INTEGER DEFAULT 0, offline_deleted INTEGER DEFAULT 0)");
