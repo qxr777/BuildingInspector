@@ -122,7 +122,13 @@ public class ApiControllerV2 {
                     log.info("同步上传成功，即刻生成用户 {} 的 SQLite 离线包", userId);
                     SqliteVo sqliteInfo = sqliteService.generateUserSqliteSync(userId);
                     if (sqliteInfo != null) {
-                        return AjaxResult.success("同步完成", sqliteInfo);
+                        sqliteInfo.setSyncSuccessCount(result.getSuccessCount());
+                        sqliteInfo.setSyncFailureCount(result.getFailureCount());
+                        sqliteInfo.setSyncErrors(result.getErrors());
+                        String msg = result.getFailureCount() > 0
+                                ? "同步部分完成，存在 " + result.getFailureCount() + " 条失败记录，请先处理后再覆盖本地库"
+                                : "同步完成";
+                        return AjaxResult.success(msg, sqliteInfo);
                     } else {
                         return AjaxResult.error("离线包生成失败，未能获取下载地址");
                     }

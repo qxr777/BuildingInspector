@@ -175,30 +175,29 @@ oss:
     object-prefix: ""
     # access-key-id:
     # access-key-secret:
+  # V2 增量附件直传阿里云 OSS（存量 MinIO 保留不动，零 MySQL schema 改动）
+  # 通过环境变量 OSS_V2_ATTACHMENT_ENABLED=true 启用；AccessKey 由 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET 提供。
+  v2-attachment:
+    enabled: ${OSS_V2_ATTACHMENT_ENABLED:false}
+    endpoint: https://oss-cn-beijing.aliyuncs.com
+    internal-endpoint: https://oss-cn-beijing-internal.aliyuncs.com
+    use-internal-endpoint: true
+    # 必须与 V1 整包 ZIP（bi-upload-large）隔离：本 Bucket 设为公共读（关闭列表权限），V1 Bucket 保持私有
+    bucket-name: ${OSS_V2_ATTACHMENT_BUCKET:bi-v2-attachment}
+    object-prefix: v2-attachment/
+    public-url-prefix: ""
+    presign-expire-seconds: 900
+    max-presign-batch-size: 50
 
 springAi_Rag:
   #  springai 项目地址， 后端连接时可用 , 如有改动 ，需和 index 页面的地址同步。
   endpoint: http://59.110.81.142:8081
 #  endpoint: http://localhost:8081   # 测试用
 
-# 通道A（/api/v2/sync/attachment*）附件预上传防护参数
+# 存量 MinIO 附件上传/回查防护参数（V2 增量图片已切为阿里云 OSS 直传，不经 ECS）
 bi:
   sync:
     attachment:
       max-file-bytes: 20971520     # 单文件硬上限 20MB（App 端压缩目标 ≤1MB，服务端仅兜底）
-      max-batch-size: 20          # 批量预上传单批文件数硬上限（App 建议 ≤8）
-      thumbnail-enabled: true     # 服务端缩略图开关，紧急情况可关闭
-
-# V2 增量附件直传阿里云 OSS（存量 MinIO 保留不动，零 MySQL schema 改动）
-# AccessKey 由部署环境 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET 提供，切勿写入仓库。
-oss:
-  v2-attachment:
-    enabled: false
-    endpoint: https://oss-cn-beijing.aliyuncs.com
-    internal-endpoint: https://oss-cn-beijing-internal.aliyuncs.com
-    use-internal-endpoint: true
-    bucket-name: bi-upload-large
-    object-prefix: v2-attachment/
-    public-url-prefix: ""
-    presign-expire-seconds: 900
-    max-presign-batch-size: 50
+      max-batch-size: 20          # 批量预上传单批文件数硬上限（旧接口兼容保留）
+      thumbnail-enabled: true     # 仅作用于存量 MinIO 通道；OSS 直传不生成服务端缩略图

@@ -121,13 +121,9 @@
             <if test="minioId != null">minio_id = #{minioId},</if>
             <if test="thumbMinioId != null">thumb_minio_id = #{thumbMinioId},</if>
             <if test="remark != null">remark = #{remark},</if>
-            <if test="createBy != null">create_by = #{createBy},</if>
-            <if test="createTime != null">create_time = #{createTime},</if>
             <if test="updateBy != null">update_by = #{updateBy},</if>
             <if test="updateTime != null">update_time = #{updateTime},</if>
-            <if test="offlineUuid != null">offline_uuid = #{offlineUuid},</if>
             <if test="offlineSubjectUuid != null">offline_subject_uuid = #{offlineSubjectUuid},</if>
-            <if test="isOfflineData != null">is_offline_data = #{isOfflineData},</if>
             <if test="offlineDeleted != null">offline_deleted = #{offlineDeleted},</if>
         </trim>
         where id = #{id}

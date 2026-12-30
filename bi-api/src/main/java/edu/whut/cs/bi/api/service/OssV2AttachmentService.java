@@ -201,7 +201,7 @@ public class OssV2AttachmentService {
 
         String objectKey;
         try {
-            objectKey = validateObjectKey(item.getObjectKey());
+            objectKey = validateObjectKey(item.getObjectKey(), uploadUuid);
         } catch (IllegalArgumentException e) {
             return UploadItemResultVo.failed(uploadUuid, e.getMessage());
         }
@@ -278,7 +278,7 @@ public class OssV2AttachmentService {
         return prefix + uploadUuid + (hasText(ext) ? "." + ext : "");
     }
 
-    String validateObjectKey(String rawKey) {
+    String validateObjectKey(String rawKey, String uploadUuid) {
         if (!hasText(rawKey)) {
             throw new IllegalArgumentException("objectKey 不能为空");
         }
@@ -294,6 +294,10 @@ public class OssV2AttachmentService {
         String prefix = normalizePrefix(objectPrefix);
         if (!prefix.isEmpty() && !key.startsWith(prefix)) {
             throw new IllegalArgumentException("objectKey 不在允许的 V2 附件目录内");
+        }
+        String expectedBase = prefix + uploadUuid;
+        if (!key.equals(expectedBase) && !key.startsWith(expectedBase + ".")) {
+            throw new IllegalArgumentException("objectKey 与 uploadUuid 不匹配");
         }
         return key;
     }

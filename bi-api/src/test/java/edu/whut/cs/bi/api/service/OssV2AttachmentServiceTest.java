@@ -168,7 +168,7 @@ class OssV2AttachmentServiceTest {
     }
 
     @Test
-    void testConfirmBatch_RejectsPathTraversalAndMissingObject() {
+    void testConfirmBatch_RejectsPathTraversalAndMismatchedUuid() {
         String uuid = "aaaa2222333344445555666677778888";
         when(registryMapper.selectByUploadUuid(uuid)).thenReturn(null);
 
@@ -177,9 +177,17 @@ class OssV2AttachmentServiceTest {
         badKey.setObjectKey("v2-attachment/../secret.jpg");
         badKey.setFileName("secret.jpg");
 
-        BatchUploadResultVo batch = spyService.confirmBatch(Collections.singletonList(badKey));
-        assertEquals(1, batch.getFailureCount());
+        OssConfirmRequestDto.Item wrongOwner = new OssConfirmRequestDto.Item();
+        wrongOwner.setUploadUuid("cccc2222333344445555666677778888");
+        wrongOwner.setObjectKey("v2-attachment/" + uuid + ".jpg");
+        wrongOwner.setFileName("other.jpg");
+
+        when(registryMapper.selectByUploadUuid("cccc2222333344445555666677778888")).thenReturn(null);
+
+        BatchUploadResultVo batch = spyService.confirmBatch(Arrays.asList(badKey, wrongOwner));
+        assertEquals(2, batch.getFailureCount());
         assertTrue(batch.getItems().get(0).getError().contains("不合法"));
+        assertTrue(batch.getItems().get(1).getError().contains("不匹配"));
     }
 
     @Test

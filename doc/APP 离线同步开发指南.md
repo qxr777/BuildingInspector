@@ -1,9 +1,9 @@
 # App 离线同步开发指南（前后端统一权威版）
 
-> **文档版本**：v2.1（原《后端数据同步开发指南》已并入本文件并废止）  
+> **文档版本**：v2.3（已完成 v2.2 严格评审 P0/P1/P2 收口；原《后端数据同步开发指南》已并入并废止）  
 > **最后更新**：2026-12-29  
 > **适用对象**：App 端开发（Vue.js + Capacitor/Cordova）与后端开发（Spring Boot 2.5.15 + MyBatis + Shiro JWT + SQLite + MinIO）  
-> **唯一权威声明**：本文件是本项目 **V2 App 端到后端数据同步的唯一技术方案与契约基准**；需求级验收标准与公式追溯见 `docs/sdd/`。
+> **唯一权威声明**：本文件是本项目 **V2 App 端到后端数据同步的唯一技术方案与契约基准**。
 
 > **v2.1 重大变更（2026-12-29）**
 > 1. **双指南合并**：原《后端数据同步开发指南》全部有效内容（架构分层、十二段管线、DDL 治理、E2E 测试矩阵、调试排查 SQL）并入本文件，前后端共用一份权威契约。
@@ -167,7 +167,7 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 
 ### 3.1 附件预上传（阿里云 OSS 直传）
 
-所有接口需 JWT 认证；单文件硬上限 **20MB**（`bi.sync.attachment.max-file-bytes`），单批硬上限 **20 张**（`bi.sync.attachment.max-batch-size`，App 建议 **≤8 张/批或 ≤10MB**）；`uploadUuid` 为 32 位小写无横线十六进制（服务端会做 `trim`/`lowercase`/去横线归一化）。
+所有接口需 JWT 认证；单文件硬上限 **20MB**（`bi.sync.attachment.max-file-bytes`），OSS 预签名/确认单批上限 **50 张**（`oss.v2-attachment.max-presign-batch-size`），回查单次上限 **500 个**；`uploadUuid` 为 32 位小写无横线十六进制（服务端会做 `trim`/`lowercase`/去横线归一化）。
 
 | 接口 | 模式 | 响应 `data` | 幂等 | 缩略图 |
 |---|---|---|---|---|
@@ -176,7 +176,7 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 | `PUT <uploadUrl>` | 直传文件至阿里云 OSS | HTTP 200（不经 ECS） | 是 | OSS URL 参数 |
 | `POST /api/v2/sync/attachment/oss/confirm` | 确认并登记元数据 | `BatchUploadResultVo`（1..50） | 是 | OSS URL 参数 |
 
-> **V2 通道 B 已移除**：`POST /api/v2/sync/attachment/oss` 及 `handleDiseasePhotosZip` 已从代码库清理，V2 附件统一走通道 A。
+> **端点兼容性声明**：`POST /api/v2/sync/attachment` 与 `POST /api/v2/sync/attachment/batch`（旧 MinIO 经转）**仅作存量兼容保留，新版 App 严禁调用**；原 V2 通道 B（`POST /api/v2/sync/attachment/oss` 与 `handleDiseasePhotosZip`）已从代码库清理。新版 App 统一使用上表 OSS 直传四接口。
 
 #### 3.1.2 按 `uploadUuid` 回查
 
@@ -213,12 +213,15 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 
 | 步骤 | 接口 | 请求体 | 响应要点 |
 |---|---|---|---|
-| 1. 批量申请预签名 PUT URL | `POST /api/v2/sync/attachment/oss/presign` | `{ "items": [{ "uploadUuid", "fileName", "contentType", "fileSize" }] }`（1..50） | 逐项返回 `status`: `presigned`（含 `objectKey`/`uploadUrl`/`publicUrl`/`expiresAt`）、`exists`（幂等命中直接跳过）、`failed` |
+| 1. 批量申请预签名 PUT URL | `POST /api/v2/sync/attachment/oss/presign` | `{ "items": [{ "uploadUuid", "fileName", "contentType", "fileSize" }] }`（1..50） | 逐项返回 `status`: `presigned`（含 `objectKey`/`uploadUrl`/`publicUrl`/`expiresAt`）、`exists`（**必须回填返回的 `minioId` 至本地 `bi_attachment` 后跳过直传**）、`failed` |
 | 2. 直传 OSS | `PUT <uploadUrl>` | 文件二进制流（`Content-Type` 需与申请时一致） | 直达阿里云 OSS，不经过 ECS 3M 带宽 |
-| 3. 批量确认登记 | `POST /api/v2/sync/attachment/oss/confirm` | `{ "items": [{ "uploadUuid", "objectKey", "fileName" }] }`（1..50） | 校验 OSS 对象存在及大小后写入 `bi_file_map` 与 `bi_file_upload_registry`，返回 `UploadItemResultVo`（`minioId` 可直接回填 `attachments[]`） |
+| 3. 批量确认登记 | `POST /api/v2/sync/attachment/oss/confirm` | `{ "items": [{ "uploadUuid", "objectKey", "fileName" }] }`（1..50） | 校验 OSS 对象存在且元数据大小满足 `0 < size <= 20MB`（不比对 `presign` 声明的 `fileSize`）后写入 `bi_file_map` 与 `bi_file_upload_registry`，返回 `UploadItemResultVo`（`minioId` 可直接回填 `attachments[]`） |
 
 - **零 MySQL schema 改动**：OSS 直传记录在 `bi_file_map.newName` 中以 `oss://` 前缀保存（如 `oss://v2-attachment/<uploadUuid>.jpg`）；`FileMapServiceImpl` 自动按前缀路由 URL 拼接、内网流读取与删除保护，存量 MinIO 文件零影响。
-- **缩略图**：OSS 直传默认不生成额外缩略图文件（`thumbMinioId=null`），展示端直接对 `publicUrl` 追加阿里云 OSS 图片处理参数（如 `?x-oss-process=image/resize,m_fill,w_1024,h_768/quality,q_50`）。
+- **展示 URL 解析规则（`oss://` 还原）**：`user.db` 的 `bi_file_map.new_name` 下发值若以 `oss://` 开头（如 `oss://v2-attachment/<uploadUuid>.jpg`），App 需在环境配置中维护与服务端 `oss.v2-attachment.public-url-prefix`（或默认 `https://<bucket>.<endpoint>`）一致的 `OSS_PUBLIC_BASE_URL`，去掉 `oss://` 前缀后拼接为 `<OSS_PUBLIC_BASE_URL>/<objectKey>`；若不以 `oss://` 开头则为存量 MinIO 文件，按原 `minio.url/bucket` 拼接。
+- **缩略图**：OSS 直传默认不生成额外缩略图文件（`thumbMinioId=null`），展示端直接对上述解析后的公网 URL 追加阿里云 OSS 图片处理参数（如 `?x-oss-process=image/resize,m_fill,w_1024,h_768/quality,q_50`）。
+- **对象归属校验**：`/sync/attachment/oss/confirm` 强制校验 `objectKey` 必须匹配 `<object-prefix><uploadUuid>`（可带 `.<ext>`），防止跨附件冒用对象。
+- **独立 Bucket 与 ACL 要求**：V2 附件直传**必须使用独立 Bucket**（默认 `bi-v2-attachment`，可通过 `OSS_V2_ATTACHMENT_BUCKET` 覆盖），设为**公共读（关闭公共写与 Bucket 列表权限）**，供 App/Web 通过 `publicUrl + ?x-oss-process=...` 直接读图；V1 整包 ZIP 的 `bi-upload-large` **保持私有**，两者严禁共用同一 Bucket。
 
 ### 3.2 离线数据同步提交
 
@@ -249,10 +252,11 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 ```
 
 **响应分流（`ApiControllerV2#syncUpload`）：**
-- 成功且识别到当前用户：返回重打包后的 **`SqliteVo`**（`url`、`timestamp`、`size`）：
+- 成功且识别到当前用户：返回重打包后的 **`SqliteVo`**（`url`、`timestamp`、`size` 以及逐行结果 `syncSuccessCount`、`syncFailureCount`、`syncErrors`）：
   ```json
-  { "code": 0, "msg": "同步完成", "data": { "url": "http://<minio-host>:9000/public/ab/ab1234567890abcdef.db", "timestamp": 1713427200000, "size": "248 KB" } }
+  { "code": 0, "msg": "同步完成", "data": { "url": "http://<minio-host>:9000/public/ab/ab1234567890abcdef.db", "timestamp": 1713427200000, "size": "248 KB", "syncSuccessCount": 12, "syncFailureCount": 0, "syncErrors": [] } }
   ```
+  **硬约束（防静默丢数据）**：App 必须校验 `data.syncFailureCount === 0`（且 `syncErrors` 为空）后才允许执行 §9.5 覆盖替换本地 `user.db`；若 `syncFailureCount > 0`，必须保留本地待同步行与 `upload_uuid`，弹窗展示失败明细供修正或重试。
 - 数据已落库但 SQLite 重打包失败/返回 `null`：返回 `code=500`（msg 含 `同步上传成功，但重新打包数据库时发生异常` 或 `离线包生成失败`）。**此时业务数据已提交，勿重传业务载荷，改调 `POST /api/v2/user/{id}/sqlite` 仅重试出包。**
 - 未识别到当前用户（非正常 App 场景）：返回 `code=0`，`data` 为 `SyncResultVo`。
 - 管线抛出未捕获致命异常：整批回滚，`code=500`（msg 含 `离线数据上传并同步处理异常`）。
@@ -383,7 +387,7 @@ interface AssessSingleControlMark extends SyncEntityBase {
 |---|---|---|---|
 | `1` / `null` | 普通病害图片（推荐） | `diseases[].offlineUuid` | 是 |
 | `7` | 病害 AD 图片 | `diseases[].offlineUuid` | 是 |
-| `6` | 桥梁正/侧立面照 | `buildings[].offlineUuid` | 否 |
+| `6` | 桥梁正/侧立面照 | `user.db` 下发 `bi_building.offline_uuid`（载荷 `buildings` 仍传 `[]`，后端回查云端） | 否 |
 | `8` | 部件当前照片 | PART 节点（`objects[].offlineUuid`） | 否 |
 | `2` / `5` | 设备附件/标准文档 | **通道 A 不支持**，勿提交 | — |
 
@@ -484,7 +488,7 @@ CREATE TABLE IF NOT EXISTS bi_assess_single_control_mark (
 );
 ```
 
-> **说明（`upload_uuid` 持久化 — 方案 A）**：不建独立侧表。服务端 `SqliteService.java` 已在 `user.db` 的 `bi_attachment` 中预留 `upload_uuid TEXT` 列，App 在本地直接写入该列保存通道 A 幂等键（`sync/upload` 时仍由 §9.3 `LOCAL_ONLY_KEYS` 剔除）。由于云端 `bi_attachment` 不存储 `upload_uuid`（仅存于 `bi_file_upload_registry`），服务端重建下发 `user.db` 时该列默认为 `NULL`。**硬约束：本地只要仍有未完成通道 A 预上传 + `sync/upload` 挂接的待传附件（或任意图片预上传失败），必须停在预上传阶段重试，禁止整库覆盖替换 `user.db`**（含手动刷新最新包），以免冲掉尚未同步的 `upload_uuid` 与 `local_path`。
+> **说明（`upload_uuid` 持久化 — 方案 A）**：不建独立侧表。服务端 `SqliteService.java` 已在 `user.db` 的 `bi_attachment` 中预留 `upload_uuid TEXT` 列，App 在本地直接写入该列保存通道 A 幂等键（`sync/upload` 时仍由 §9.3 `EXCLUDED_KEYS` 剔除）。由于云端 `bi_attachment` 不存储 `upload_uuid`（仅存于 `bi_file_upload_registry`），服务端重建下发 `user.db` 时该列默认为 `NULL`。**硬约束：本地只要仍有未完成通道 A 预上传 + `sync/upload` 挂接的待传附件（或任意图片预上传失败），必须停在预上传阶段重试，禁止整库覆盖替换 `user.db`**（含手动刷新最新包），以免冲掉尚未同步的 `upload_uuid` 与 `local_path`。
 
 ---
 
@@ -493,7 +497,8 @@ CREATE TABLE IF NOT EXISTS bi_assess_single_control_mark (
 ### 6.1 模块分层
 
 ```
-bi-api (Controller 层)
+bi-api (Controller / OSS 直传服务层)
+  ├── OssV2AttachmentService            V2 阿里云 OSS 预签名直传/确认/归属校验
   └── ApiControllerV2 (@RequestMapping("/api/v2"))
       ├── POST /sync/upload             离线 JSON 同步（闭环重建 user.db）
       ├── POST /sync/attachment/query        按 uploadUuid 批量回查已传（≤500）
@@ -521,18 +526,18 @@ bi-biz (Service 层)
 | 2 | `processBiObjects` | 结构树 | 最多 **5 轮**乱序收敛 + 本批/云端回查 |
 | 3 | `processBuildingsRootIds` | 回填 `root_object_id` | 仅同批均命中 `uuidMap` 时回填 |
 | 4 | `processComponents` | 旧链构件 | **冻结段**，新功能不产生 |
-| 5 | `processElements` | 新链构件 | `resolveBiObjectId` 挂 `PART` |
+| 5 | `processElements` | 新链构件 | `objectUuid` 反查 `PART`（本批+云端回查），失败计入 `errors` 不落库 |
 | 6 | `processDiseases` | 病害 | `building`/`object`/`component` 解析；新链带 `elementUuid` |
-| 7 | `processDiseaseDetails` | 病害详情 | **待修**：目前仅查本批 `uuidMap`，缺云端回查（见 §8.2） |
+| 7 | `processDiseaseDetails` | 病害详情 | `diseaseUuid` 支持本批+云端回查，失败计入 `errors` 不落库 |
 | 8 | `processAttachments` | 附件元数据 | 删除优先 → 主体路由 → `minioId` 校验 → 重算 `attachment_count` |
 | 9 | `processSpanElementParts` | 构件-桥跨-部件锚定 | `element`/`span`/`part` 三 UUID 缺一即报错 |
 | 10 | `processAssessManualInputs` | 人工判定 | 值域校验 + `elementUuid` 必中 |
 | 11 | `processAssessAbsentMarks` | 应设未设标记 | `unit`/`span` 可空=广播，非空必中 |
 | 12 | `processAssessSingleControlMarks` | 单项控制命中 | `indicatorNo` 1~16；证据 UUID best-effort 不阻断 |
 
-**事务边界**：`@Transactional(rollbackFor = Exception.class)`。各段循环内 `try/catch` 将异常写入 `SyncResultVo.errors` 而不触发回滚；逃出循环的致命异常触发整批回滚并置 `bi_sync_log.status=2`。
+**事务边界**：`@Transactional(rollbackFor = Exception.class)`。各段循环内 `try/catch` 将异常写入 `SyncResultVo.errors` 并通过 `SqliteVo` 回传前端而不触发回滚；逃出循环的致命异常触发整批回滚（注：由于 `updateStatus(2)` 当前位于同一事务内，致命回滚会一并回滚 `status=2` 记录，排查致命异常请同时查看应用错误日志）。
 
-### 6.3 `SyncAttachmentServiceImpl` 通道 A 内核
+### 6.3 `SyncAttachmentServiceImpl` 存量 MinIO 兼容内核（新版 App 请用 §3.1.4 OSS 直传）
 
 1. 归一化并校验 `uploadUuid`（`^[0-9a-f]{32}$`），校验文件非空与 ≤20MB；
 2. **幂等快路径**：查 `bi_file_upload_registry` 命中且原图 `bi_file_map` 存在 → 直接返回 `status=exists`（零 MinIO 流量）；若登记存在但 `bi_file_map` 缺失 → **硬失败**（`服务端登记状态不一致，请联系管理员`），绝不自动重传换 ID；
@@ -544,12 +549,31 @@ bi-biz (Service 层)
 **配置项（`ruoyi-admin/application.yml`）：**
 
 ```yaml
+oss:
+  bridge-upload:                 # 存量 V1 桥包直传（原样保留）
+    enabled: true
+    endpoint: https://oss-cn-beijing.aliyuncs.com
+    internal-endpoint: https://oss-cn-beijing-internal.aliyuncs.com
+    use-internal-endpoint: true
+    bucket-name: bi-upload-large
+    object-prefix: ""
+  v2-attachment:                 # 增量 V2 附件直传（合并在同一顶层 oss 键下！）
+    enabled: ${OSS_V2_ATTACHMENT_ENABLED:false}  # 生产/测试环境需设 OSS_V2_ATTACHMENT_ENABLED=true
+    endpoint: https://oss-cn-beijing.aliyuncs.com
+    internal-endpoint: https://oss-cn-beijing-internal.aliyuncs.com
+    use-internal-endpoint: true
+    bucket-name: ${OSS_V2_ATTACHMENT_BUCKET:bi-v2-attachment}  # 独立公共读 Bucket，严禁与 V1 私有大包共用
+    object-prefix: v2-attachment/
+    public-url-prefix: ""
+    presign-expire-seconds: 900
+    max-presign-batch-size: 50
+
 bi:
   sync:
     attachment:
-      max-file-bytes: 20971520   # 单文件硬上限（端侧压缩目标 ≤1MB）
-      max-batch-size: 20         # 单批硬上限（App 建议 ≤8）
-      thumbnail-enabled: true    # 缩略图紧急开关
+      max-file-bytes: 20971520   # 单文件硬上限（20MB）
+      max-batch-size: 20         # 仅存量 MinIO 兼容接口使用
+      thumbnail-enabled: true    # 仅作用于存量 MinIO 通道；OSS 直传不生成服务端缩略图
 ```
 
 ---
@@ -577,7 +601,7 @@ bi:
 | `AssessAbsentMark` | **物理删** | 是 | 自然唯一键 `(task_id, unit_id, span_id, part_key)` |
 | `AssessSingleControlMark` | **物理删** | 是 | 自然唯一键 `(task_id, indicator_no)` |
 
-> 不可更新字段：`id` / `server_id`、`offline_uuid`、`is_offline_data`、`create_time`、`create_by`。
+> 不可更新字段：`id` / `server_id`、`offline_uuid`、`is_offline_data`、`create_time`、`create_by`（`AttachmentMapper.xml` 的 `update` 已剔除 `create_by`/`create_time`/`is_offline_data`，App 载荷侧亦按 §9.3 剔除）。
 
 ---
 
@@ -586,15 +610,15 @@ bi:
 ### 8.1 重试与部分失败策略
 - **网络超时/5xx/连接失败**：指数退避重试（最多 3 次，1s → 2s → 4s，上限 30s）；**附件预上传重试必须复用同一个 `uploadUuid`**。
 - **401 鉴权失败**：使用**单例 Promise 锁**执行一次重登/刷新 Token，避免批量并发请求同时弹出登录页。
-- **逐行错误可见性限制（当前现状）**：`/api/v2/sync/upload` 正常响应仅返回 `SqliteVo`，**暂不透传 `SyncResultVo.errors`**。在后端补齐错误回传前，排查逐行失败需依赖服务端 `bi_sync_log`/日志及比对新 `user.db`。
+- **逐行错误可见性与防覆盖门禁**：`/api/v2/sync/upload` 响应 `SqliteVo` 已透传 `syncSuccessCount`、`syncFailureCount`、`syncErrors`。App 端必须仅在 `syncFailureCount === 0` 时覆盖替换本地 `user.db`；存在失败行时保留本地数据并向用户提示失败原因。
 
 ### 8.2 已知待修项（前后端联调 Backlog）
-1. **`errors[]` 透传**：建议后续在 `sync/upload` 响应中或独立 `GET /api/v2/sync/{syncUuid}/errors` 端点返回被拒绝行明细，避免 App 端静默丢数据或无限重试非法行。
-2. **`processDiseaseDetails` 云端回查**：当前仅查本批 `uuidMap.get(diseaseUuid)`，跨批补传详情会丢 `disease_id`，需补 `diseaseMapper.selectByOfflineUuid`。
-3. **`processElements` / `processDiseases` 非空外键阻断**：目前反查为 `null` 未显式 `addError`，存在落入悬空外键行的风险。
+1. ~~**`errors[]` 透传**~~：已在 `SqliteVo` 增加 `syncSuccessCount`/`syncFailureCount`/`syncErrors` 并在 `ApiControllerV2#syncUpload` 透传；App 需按 `syncFailureCount === 0` 门禁执行库替换。
+2. ~~**`processDiseaseDetails` 云端回查与阻断**~~：已补齐 `diseaseMapper.selectByOfflineUuid` 回查与 `null` 校验（失败计入 `syncErrors` 不落库）。
+3. ~~**`processElements` 非空外键阻断**~~：已补齐 `objectUuid` 反查 `null` 校验（失败计入 `syncErrors` 不落库）；`processDiseases` 仍建议 App 确保 `buildingUuid`/`objectUuid` 为云端既有或同批节点。
 4. ~~**`user.db` 中 `bi_attachment.upload_uuid` 列**~~：已在 `SqliteService.java`、`app-end/make_demo_user_db.py` 及 `SqliteServiceTest.java` 中预留 `upload_uuid TEXT` 列（服务端下发行默认 `NULL`）。
 5. ~~**V2 通道 B 代码清理**~~：已从 `ApiControllerV2.java` 移除 `/sync/attachment/oss`，并从 `IFileMapService`/`FileMapServiceImpl` 移除 `handleDiseasePhotosZip`（V1 `ApiController.java` 与 `OssBridgeUploadUtil.java` 原样保留）。
-6. **`AssessSingleControlMark` 自然唯一键冲突**：同一 `(taskId, indicatorNo)` 若删后换新 `offlineUuid` 重录，需在业务层或 DB 约束层面明确覆盖语义。
+6. **`AssessSingleControlMark` 唯一键规则**：DDL 已存在 `uk_assess_sc_task_indicator(task_id, indicator_no)`，换新 `offlineUuid` 重录会触发 `DuplicateKeyException` 并进入 `syncErrors`；**App 端修改同一项判定必须复用原 `offlineUuid`，若确需删后重录，需将 `offlineDeleted=1` 的删除项排在新增项之前或分两批提交**。
 7. **多设备并发编辑**：当前无设备锁，避免同一账号在多台设备同时离线编辑同一条记录。
 
 ---
@@ -636,13 +660,21 @@ function toCamelCase(str) {
   return str.replace(/_([a-z0-9])/g, (_, ch) => ch.toUpperCase())
 }
 
-// 剔除仅本地使用的列，防止无意义载荷膨胀
-const LOCAL_ONLY_KEYS = new Set(['server_id', 'local_path', 'upload_uuid', 'mime_type', 'file_name'])
+// 剔除仅本地使用的列及不可篡改审计列
+const EXCLUDED_KEYS = new Set([
+  'server_id', 'local_path', 'upload_uuid', 'mime_type', 'file_name',
+  'create_by', 'create_time', 'update_by', 'update_time', 'is_offline_data'
+])
+
+// 仅提交本地增量变更行（严禁整表全量回传）
+function filterIncrementalRows(rows) {
+  return rows.filter(r => r.is_offline_data === 1 || r.offline_deleted === 1)
+}
 
 function mapRowToPayload(row) {
   const out = {}
   for (const [k, v] of Object.entries(row)) {
-    if (LOCAL_ONLY_KEYS.has(k)) continue
+    if (EXCLUDED_KEYS.has(k)) continue
     out[toCamelCase(k)] = v
   }
   return out
@@ -679,35 +711,64 @@ async function runWithConcurrency(tasks, limit = 3) {
 ### 9.5 安全原子替换 SQLite（必清 WAL 伴生文件 + 备份回滚）
 
 ```javascript
+const SQLITE_MAGIC = 'SQLite format 3\0'
+
+async function verifySqliteHeader(path) {
+  // 读取前 16 字节验证 SQLite magic header（按平台插件 API 适配）
+  const stat = await Filesystem.stat({ path, directory: Directory.Data })
+  if (!stat.size || stat.size < 4096) {
+    throw new Error('离线包体积过小')
+  }
+  const head = await readFirstBytesAsAscii(path, 16)
+  if (head !== SQLITE_MAGIC) {
+    throw new Error('离线包不是有效的 SQLite 文件')
+  }
+}
+
 export async function downloadAndReplaceDatabase(url, dbName = 'BridgeInspector.db') {
   const tempPath = `${dbName}.tmp`
   const backupPath = `${dbName}.bak`
+  const suffixes = ['', '-wal', '-shm']
 
-  // 1. 先下载至临时文件并做基础完整性校验（SQLite magic header）
+  // 1. 下载至临时文件并校验 magic header（未通过则立即终止，不动旧库）
   await Filesystem.downloadFile({ url, path: tempPath, directory: Directory.Data })
-  const stat = await Filesystem.stat({ path: tempPath, directory: Directory.Data })
-  if (!stat.size || stat.size < 4096) {
+  try {
+    await verifySqliteHeader(tempPath)
+  } catch (err) {
     await Filesystem.deleteFile({ path: tempPath, directory: Directory.Data }).catch(() => {})
-    throw new Error('下载的离线包文件异常（体积过小）')
+    throw new Error('下载的离线包校验失败: ' + err.message)
   }
 
   // 2. 冻结 UI 写操作并关闭所有活跃连接
   await closeAllDbConnections()
 
-  // 3. 清理旧 WAL/SHM 伴生文件（否则旧事务日志会污染新库！）
-  for (const suffix of ['-wal', '-shm']) {
-    await Filesystem.deleteFile({ path: `${dbName}${suffix}`, directory: Directory.Data }).catch(() => {})
+  // 3. 先备份旧库三件套（.db / -wal / -shm），绝不先删 WAL！备份失败直接中止
+  const backedUp = []
+  for (const suffix of suffixes) {
+    const src = `${dbName}${suffix}`
+    const dst = `${backupPath}${suffix}`
+    const exists = await fileExists(src)
+    if (!exists) continue
+    await Filesystem.rename({ from: src, to: dst, directory: Directory.Data }) // 严禁吞异常
+    backedUp.push(suffix)
   }
 
-  // 4. 备份旧库 → 原子替换 → 验证可打开；失败则从备份恢复
-  await Filesystem.rename({ from: dbName, to: backupPath, directory: Directory.Data }).catch(() => {})
+  // 4. 原子替换 → 打开执行 PRAGMA integrity_check；失败则完整回滚三件套
   try {
     await Filesystem.rename({ from: tempPath, to: dbName, directory: Directory.Data })
-    await openAndVerifyDb(dbName) // 执行简单 SELECT 1 验证
-    await Filesystem.deleteFile({ path: backupPath, directory: Directory.Data }).catch(() => {})
+    const integrity = await openAndRunIntegrityCheck(dbName) // 校验 PRAGMA integrity_check === 'ok'
+    if (integrity !== 'ok') {
+      throw new Error('PRAGMA integrity_check failed: ' + integrity)
+    }
+    for (const suffix of backedUp) {
+      await Filesystem.deleteFile({ path: `${backupPath}${suffix}`, directory: Directory.Data }).catch(() => {})
+    }
   } catch (err) {
-    await Filesystem.rename({ from: backupPath, to: dbName, directory: Directory.Data }).catch(() => {})
-    throw new Error('新离线包校验失败，已回滚旧库: ' + err.message)
+    await Filesystem.deleteFile({ path: dbName, directory: Directory.Data }).catch(() => {})
+    for (const suffix of backedUp) {
+      await Filesystem.rename({ from: `${backupPath}${suffix}`, to: `${dbName}${suffix}`, directory: Directory.Data })
+    }
+    throw new Error('新离线包校验失败，已完整回滚旧库三件套: ' + err.message)
   }
 }
 ```
@@ -730,9 +791,11 @@ export async function downloadAndReplaceDatabase(url, dbName = 'BridgeInspector.
 ```sql
 SHOW TABLES LIKE 'bi_file_upload_registry';
 SHOW INDEX FROM bi_file_upload_registry WHERE Key_name = 'uk_file_upload_registry_upload_uuid';
-SHOW TABLES LIKE 'bi_assess_%';                             -- 期望 6 行
-SHOW COLUMNS FROM bi_span_evaluation LIKE 'unit_id';       -- 期望 1 行
+SHOW TABLES LIKE 'bi_assess_%';                             -- DDL 仍含 5/6 张（含历史结果表）；本分支仅同步人工判定 3 表，评定计算引擎已清理（只同步、不评定）
 SHOW TABLES LIKE 'bi_span_component_part';                 -- 期望 0 行（空）
+-- 部署环境与 OSS 预检：
+-- 1) OSS_V2_ATTACHMENT_ENABLED=true 且已注入 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET
+-- 2) OSS_V2_ATTACHMENT_BUCKET 指向独立公共读 Bucket（关闭列表权限与公共写）；V1 bi-upload-large 保持私有
 ```
 
 ---
@@ -748,13 +811,13 @@ SHOW TABLES LIKE 'bi_span_component_part';                 -- 期望 0 行（空
 | `bi-biz` | `SyncAttachmentServiceImplTest` | 单测 / 14 | 幂等零流量、残缺登记、缩略图、并发负方补偿、批内重复、回查保序 |
 | `bi-biz` | `SyncUploadAssessMarksTest` | 单测 / 10 | 人工判定三数组增/改/物理删/反查阻断/值域校验 |
 | `bi-biz` | `SqliteServiceTest` | 单测 / 7 | 两类包表清单、DDL、`upload_uuid` 列断言 |
-| `ruoyi-admin` | `BatchAttachmentUploadE2ETest` | E2E / 6 | 真实 MinIO+MySQL：批量/幂等/回查/混合失败/双 id 回填/旧模式 |
-| `ruoyi-admin` | `AttachmentSyncUploadE2ETest` | E2E / 5 | 病害/桥梁/PART 路由、物理删、`attachment_count` 重算、跨批回查 |
-| `ruoyi-admin` | `NewChainSyncUploadE2ETest` | E2E / 4 | 5230 新链整链、更新幂等、锚定硬校验、逻辑/物理删 |
-| `ruoyi-admin` | `PostSyncUploadE2ETest` | E2E / 10 | MockMvc + JWT 全链 |
-| `ruoyi-admin` | `SyncUploadE2ETest` | E2E / 6 | Service 层更新/删除/乱序树/空载荷 |
+| `ruoyi-admin` | `BatchAttachmentUploadE2ETest` | E2E / 7 | 真实 MinIO+MySQL：批量/幂等/回查/混合失败/双 id 回填/旧模式 |
+| `ruoyi-admin` | `AttachmentSyncUploadE2ETest` | E2E / 6 | 病害/桥梁/PART 路由、物理删、`attachment_count` 重算、跨批回查 |
+| `ruoyi-admin` | `NewChainSyncUploadE2ETest` | E2E / 5 | 5230 新链整链、更新幂等、锚定硬校验、逻辑/物理删 |
+| `ruoyi-admin` | `PostSyncUploadE2ETest` | E2E / 11 | MockMvc + JWT 全链 |
+| `ruoyi-admin` | `SyncUploadE2ETest` | E2E / 7 | Service 层更新/删除/乱序树/空载荷 |
 | `ruoyi-admin` | `SyncSqliteClosedLoopE2ETest` | E2E / 5 | 外部真实服务闭环（无 `localhost:80` 自动跳过） |
-| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 真实 SQLite + 两批同步 + MinIO + 人工判定落库（评定段已清理） |
+| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 2 | 真实 SQLite + 两批同步 + MinIO + 人工判定落库（评定段已清理） |
 
 ### 11.2 本地执行命令（JDK 17 + Docker MySQL 3307 + MinIO 9000）
 
@@ -770,11 +833,7 @@ mvn -pl ruoyi-admin -am \
   -Dskip.admin.tests=false \
   -Dsurefire.failIfNoSpecifiedTests=false \
   -Dtest=AppOfflineWorkflowE2ETest \
-  -DargLine="-Dspring.datasource.druid.master.url=jdbc:mysql://localhost:3307/bi_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8 \
-             -Dspring.datasource.druid.master.username=root \
-             -Dspring.datasource.druid.master.password=root \
-             -Dminio.endpoint=http://localhost:9000 \
-             -Dminio.url=http://localhost:9000" \
+  -DargLine="-Dspring.datasource.druid.master.url=jdbc:mysql://localhost:3307/bi_test?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=GMT%2B8 -Dspring.datasource.druid.master.username=root -Dspring.datasource.druid.master.password=root -Dminio.endpoint=http://localhost:9000 -Dminio.url=http://localhost:9000" \
   test
 ```
 
@@ -807,7 +866,7 @@ WHERE r.create_time < DATE_SUB(NOW(), INTERVAL 30 DAY)
   AND a1.id IS NULL AND a2.id IS NULL;
 ```
 
-> 仓库内排查与联调工具：`sync_test_tool.py`（支持 `--batch` 模拟回查与批量预上传）、`app-end/make_demo_user_db.py`（生成现场离线两阶段样例 `user.db`）、`json/BI-API.postman_collection.json`。
+> 仓库内排查与联调工具：`app-end/make_demo_user_db.py`（生成现场离线两阶段样例 `user.db`）；`sync_test_tool.py` 与 `json/BI-API.postman_collection.json` 仍包含旧 MinIO 通道或已清理端点示例，联调前请以本文档 §3 契约为准并按需更新。
 
 ---
 

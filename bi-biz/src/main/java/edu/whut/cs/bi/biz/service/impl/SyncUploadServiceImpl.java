@@ -302,25 +302,32 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
         List<Element> list = parseList(data, Element.class);
         for (Element item : list) {
             try {
-                if (item.getObjectUuid() != null)
-                    item.setBiObjectId(resolveBiObjectId(item.getObjectUuid(), uuidMap));
                 Element existing = item.getOfflineUuid() != null
                         ? elementMapper.selectByOfflineUuid(item.getOfflineUuid())
                         : null;
+                if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
+                    if (existing != null) {
+                        uuidMap.put(item.getOfflineUuid(), existing.getId());
+                        elementMapper.deleteElementById(existing.getId());
+                    }
+                    continue;
+                }
+                if (item.getObjectUuid() != null && !item.getObjectUuid().isEmpty()) {
+                    Long objectId = resolveBiObjectId(item.getObjectUuid(), uuidMap);
+                    if (objectId == null) {
+                        result.addError(ENTITY_ELEMENT, item.getOfflineUuid(),
+                                "objectUuid 反查 PART 节点失败，构件未落库");
+                        continue;
+                    }
+                    item.setBiObjectId(objectId);
+                }
                 if (existing != null) {
                     uuidMap.put(item.getOfflineUuid(), existing.getId());
                     item.setId(existing.getId());
                     item.setUpdateBy(loginName);
                     item.setUpdateTime(DateUtils.getNowDate());
-                    if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
-                        elementMapper.deleteElementById(item.getId());
-                        continue;
-                    }
                     elementMapper.updateElement(item);
                     result.setSuccessCount(result.getSuccessCount() + 1);
-                    continue;
-                }
-                if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
                     continue;
                 }
                 item.setDelFlag("0");
@@ -387,20 +394,35 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
         List<DiseaseDetail> list = parseList(data, DiseaseDetail.class);
         for (DiseaseDetail item : list) {
             try {
-                if (item.getDiseaseUuid() != null)
-                    item.setDiseaseId(uuidMap.get(item.getDiseaseUuid()));
-                DiseaseDetail existing = item.getOfflineUuid() != null ? diseaseDetailMapper.selectByOfflineUuid(item.getOfflineUuid()) : null;
-                if (existing != null) {
-                    item.setId(existing.getId());
-                    if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
-                        diseaseDetailMapper.deleteDiseaseDetailById(item.getId());
-                        continue;
+                DiseaseDetail existing = item.getOfflineUuid() != null
+                        ? diseaseDetailMapper.selectByOfflineUuid(item.getOfflineUuid())
+                        : null;
+                if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
+                    if (existing != null) {
+                        diseaseDetailMapper.deleteDiseaseDetailById(existing.getId());
                     }
-                    diseaseDetailMapper.updateDiseaseDetail(item);
-                    result.setSuccessCount(result.getSuccessCount() + 1);
                     continue;
                 }
-                if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
+                if (item.getDiseaseUuid() != null && !item.getDiseaseUuid().isEmpty()) {
+                    Long diseaseId = uuidMap.get(item.getDiseaseUuid());
+                    if (diseaseId == null) {
+                        Disease parentDisease = diseaseMapper.selectByOfflineUuid(item.getDiseaseUuid());
+                        if (parentDisease != null) {
+                            diseaseId = parentDisease.getId();
+                            uuidMap.put(item.getDiseaseUuid(), diseaseId);
+                        }
+                    }
+                    if (diseaseId == null) {
+                        result.addError(ENTITY_DISEASE_DETAIL, item.getOfflineUuid(),
+                                "diseaseUuid 反查病害失败，详情未落库");
+                        continue;
+                    }
+                    item.setDiseaseId(diseaseId);
+                }
+                if (existing != null) {
+                    item.setId(existing.getId());
+                    diseaseDetailMapper.updateDiseaseDetail(item);
+                    result.setSuccessCount(result.getSuccessCount() + 1);
                     continue;
                 }
                 item.setIsOfflineData(1);
