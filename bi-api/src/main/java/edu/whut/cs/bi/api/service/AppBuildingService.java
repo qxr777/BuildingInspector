@@ -34,7 +34,7 @@ public class AppBuildingService {
     public record Line(String line, String name) {}
     public record Area(String area, String name) {}
     public record Template(Long id, String name) {}
-    public record DeleteCheck(boolean hasTask, boolean hasCard, boolean hasPhotos, boolean hasComponents,
+    public record DeleteCheck(boolean hasTask, boolean hasCard, boolean hasPhotos,
                               boolean hasDiseases, boolean hasProjects) {}
 
     // 仅支持一层评定单元。拒绝客户端传入 isLeaf、parentId、数量或嵌套子桥等额外字段。
@@ -254,13 +254,11 @@ public class AppBuildingService {
         }
         List<Building> scope = scope(bridge);
         List<Long> ids = scope.stream().map(Building::getId).toList();
-        List<Long> rootIds = scope.stream().map(Building::getRootObjectId).filter(Objects::nonNull).toList();
         boolean hasCard = scope.stream().anyMatch(cards::hasBusinessData);
         return new DeleteCheck(
                 appMapper.findActiveTask(ids) != null,
                 hasCard,
                 appMapper.findPhoto(ids) != null,
-                !rootIds.isEmpty() && appMapper.findComponent(rootIds) != null,
                 appMapper.findDisease(ids) != null,
                 appMapper.findProjectLink(ids) != null
         );

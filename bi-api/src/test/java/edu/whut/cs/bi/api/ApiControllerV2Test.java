@@ -428,13 +428,12 @@ class ApiControllerV2Test {
         when(buildings.selectAllChildBridges(100L)).thenReturn(bridges.subList(1, 3));
         when(app.findActiveTask(anyList())).thenReturn(null);
         when(app.findPhoto(anyList())).thenReturn(null);
-        when(app.findComponent(anyList())).thenReturn(8L);
         when(app.findDisease(anyList())).thenReturn(null);
         when(app.findProjectLink(anyList())).thenReturn(null);
         mvc.perform(get(API + "/1/deleteCheck")).andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.hasTask").value(false))
                 .andExpect(jsonPath("$.data.hasCard").value(false))
-                .andExpect(jsonPath("$.data.hasComponents").value(true));
+                .andExpect(jsonPath("$.data.hasComponents").doesNotExist());
         when(app.selectParent(2L)).thenReturn(find(1L));
         when(app.countChildren(100L)).thenReturn(1);
         mvc.perform(post(API + "/2/delete")).andExpect(jsonPath("$.msg").value("组合桥至少保留一个评定单元"));

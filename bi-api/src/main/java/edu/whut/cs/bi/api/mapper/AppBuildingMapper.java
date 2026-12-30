@@ -30,8 +30,6 @@ public interface AppBuildingMapper {
 
     Long findPhoto(@Param("ids") List<Long> ids);
 
-    Long findComponent(@Param("rootIds") List<Long> rootIds);
-
     Long findTaskInProject(@Param("projectId") Long projectId, @Param("buildingId") Long buildingId);
 
     int updateBuildingName(@Param("id") Long id, @Param("name") String name, @Param("user") String user);
