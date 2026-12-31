@@ -697,7 +697,8 @@ SHOW TABLES LIKE 'bi_assess_%';                             -- 确认包含人�
 
 | 模块 | 测试类 | 类型 / 用例数 | 覆盖要点 |
 |---|---|---|---|
-| `bi-api` | `ApiControllerV2Test` | 单测 / 17 | 预上传双模式、`batch`/`query` 校验、`sqlite` 分支 |
+| `bi-api` | `ApiControllerV2Test` | 单测 / 9 | `sqlite` 离线包接口分支、`query` 回查校验 |
+| `bi-api` | `ApiControllerV2OssTest` | 单测 / 12 | OSS `presign`/`confirm` 控制器层校验与异常收敛 |
 | `bi-api` | `OssV2AttachmentServiceTest` | 单测 / 4 | OSS 预签名幂等、路径校验、`oss://` 登记、并发补偿 |
 | `bi-biz` | `SyncAttachmentServiceImplTest` | 单测 / 14 | 幂等零流量、残缺登记、缩略图、并发负方补偿、批内重复、回查保序 |
 | `bi-biz` | `SyncUploadAssessMarksTest` | 单测 / 10 | 人工判定三数组增/改/物理删/反查阻断/值域校验 |
