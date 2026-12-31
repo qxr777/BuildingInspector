@@ -1,0 +1,15 @@
+# B21 部分斜拉桥（正式稿附录 B 表 B.6.3，标准第 104 页）
+code: B21
+gamma: {deck: 0.10, superstructure: 0.55, substructure: 0.30, ancillary: 0.05}
+superstructureParts:
+  - {key: mainGirder, name: 主梁, omega: 35}
+  - {key: stayCable, name: 斜拉索, omega: 30}
+  - {key: pylon, name: 索塔, omega: 25}
+  - {key: bearingAndRestraint, name: 支座及约束体系, omega: 10}
+ancillaryParts:
+  - {key: riverbed, name: 河床及调治构造物, omega: 25}
+  - {key: revetment, name: 翼墙、锥坡、护坡, omega: 25}
+  - {key: otherAncillary, name: 其他附属设施, omega: 50}
+rules:
+  - 斜拉桥主梁每两个吊点之间划分为 1 个构件
+  - 桥墩指过渡墩或辅助墩，基础包括墩台基础和索塔基础

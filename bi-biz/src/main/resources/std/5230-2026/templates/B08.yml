@@ -1,0 +1,12 @@
+# B08 实腹式板拱桥（正式稿附录 B 表 B.3.2，标准第 96 页）
+code: B08
+gamma: {deck: 0.10, superstructure: 0.45, substructure: 0.40, ancillary: 0.05}
+deckParts:
+  - {key: paving, name: 桥面铺装, omega: 50}
+  - {key: railing, name: 护栏及人行道, omega: 30}
+  - {key: drainage, name: 排水系统, omega: 20}
+superstructureParts:
+  - {key: mainArchRing, name: 主拱圈, omega: 70}
+  - {key: spandrelWall, name: 侧墙, omega: 30}
+rules:
+  - 实腹式板拱桥主拱圈每跨划分为 1 个构件

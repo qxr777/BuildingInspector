@@ -11,6 +11,7 @@
 # B08~B21 模板未物化（status='1'），暂不配置。
 # =============================================================================
 mainParts:
+  # 梁桥（表 3.3.3：主梁、支座、桥墩、桥台、基础）
   B01: [slab, bearing, pierAbutment, foundation]
   B02: [slab, bearing, pierAbutment, foundation]
   B03: [mainGirder, bearing, pierAbutment, foundation]
@@ -18,3 +19,21 @@ mainParts:
   B05: [boxGirder, bearing, pierAbutment, foundation]
   B06: [boxGirder, bearing, pierAbutment, foundation]
   B07: [steelMainGirder, bearing, pierAbutment, foundation]
+  # 拱桥（表 3.3.3：主拱圈（拱板、拱肋、拱箱、拱片）、腹拱墩或立柱、腹拱圈、桥面板、桥墩、桥台、基础）
+  B08: [mainArchRing, pierAbutment, foundation]
+  B09: [mainArchRing, spandrelPierWall, spandrelArchDeck, pierAbutment, foundation]
+  B10: [archRib, spandrelPierWall, spandrelArchDeck, pierAbutment, foundation]
+  B11: [archBox, spandrelPierWall, spandrelArchDeck, pierAbutment, foundation]
+  B12: [mainArchRing, spandrelPierWall, spandrelArchDeck, pierAbutment, foundation]
+  B13: [trussArchSlice, deckSlab, pierAbutment, foundation]
+  B14: [rigidFrameArchSlice, deckSlab, pierAbutment, foundation]
+  # 组合体系拱桥（表 3.3.3：拱肋及横撑、立柱、桥面板、支座、吊杆、系杆、桥墩、桥台、基础）
+  B15: [archRib, lateralBracing, hangerOrColumn, deckBeamSlab, pierAbutment, foundation]
+  B16: [archRib, lateralBracing, tieCable, hangerOrColumn, deckBeamSlab, bearing, pierAbutment, foundation]
+  B17: [archRib, lateralBracing, tieRod, hangerOrColumn, deckBeamSlab, bearing, pierAbutment, foundation]
+  # 悬索桥（表 3.3.3：加劲梁、支座、吊索及索夹、主缆、索塔及索鞍、锚碇及锚固系统、桥墩、桥台、基础）
+  B18: [stiffeningGirder, suspenderAndClamp, mainCable, pylonAndSaddle, anchorageSystem, bearingAndRestraint, pierAbutment, foundation]
+  B19: [stiffeningGirder, suspenderAndClamp, mainCable, pylonAndSaddle, bearingAndRestraint, pierAbutment, foundation, anchorageAndSystem]
+  # 斜拉桥（表 3.3.3：斜拉索（拉索、锚固系统）、主梁、支座、索塔、桥墩、桥台、基础）
+  B20: [mainGirder, stayCable, pylon, bearingAndRestraint, pierAbutment, foundation]
+  B21: [mainGirder, stayCable, pylon, bearingAndRestraint, pierAbutment, foundation]

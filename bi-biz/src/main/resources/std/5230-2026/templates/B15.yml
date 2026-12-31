@@ -1,0 +1,10 @@
+# B15 无系杆组合体系拱桥（正式稿附录 B 表 B.4.2，标准第 100 页）
+code: B15
+gamma: {deck: 0.12, superstructure: 0.53, substructure: 0.30, ancillary: 0.05}
+superstructureParts:
+  - {key: archRib, name: 拱肋, omega: 35}
+  - {key: lateralBracing, name: 横向联系, omega: 10}
+  - {key: hangerOrColumn, name: 吊索或立柱, omega: 30}
+  - {key: deckBeamSlab, name: 横梁、纵梁及桥面板, omega: 25}
+rules:
+  - 无系杆组合体系拱桥每道拱肋划分为 1 个构件，每道纵梁划分为 1 个构件，每跨桥面板划分为 1 个构件

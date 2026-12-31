@@ -48,7 +48,10 @@ def collect_pairs():
             continue
         with open(path, encoding="utf-8") as f:
             tpl = yaml.safe_load(f)
-        parts_by_layer = {k: shared[k] for k in SHARED_LAYERS}
+        parts_by_layer = {}
+        for k in SHARED_LAYERS:
+            override_key = "%sParts" % k
+            parts_by_layer[k] = tpl.get(override_key) or shared[k]
         parts_by_layer["superstructure"] = tpl.get("superstructureParts", [])
         for layer_key in LAYER_ORDER:
             for part in parts_by_layer[layer_key]:

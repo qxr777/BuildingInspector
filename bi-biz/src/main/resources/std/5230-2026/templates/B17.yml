@@ -1,0 +1,12 @@
+# B17 刚性系杆组合体系拱桥（正式稿附录 B 表 B.4.4，标准第 101 页）
+code: B17
+gamma: {deck: 0.12, superstructure: 0.53, substructure: 0.30, ancillary: 0.05}
+superstructureParts:
+  - {key: archRib, name: 拱肋, omega: 25}
+  - {key: tieRod, name: 系杆, omega: 10}
+  - {key: lateralBracing, name: 横向联系, omega: 10}
+  - {key: hangerOrColumn, name: 吊索或立柱, omega: 35}
+  - {key: deckBeamSlab, name: 横梁、纵梁及桥面板, omega: 15}
+  - {key: bearing, name: 支座, omega: 5}
+rules:
+  - 刚性系杆组合体系拱桥每道拱肋划分为 1 个构件，每道系杆划分为 1 个构件，每道纵梁划分为 1 个构件，每跨桥面板划分为 1 个构件

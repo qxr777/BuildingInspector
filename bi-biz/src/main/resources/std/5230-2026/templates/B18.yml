@@ -1,0 +1,17 @@
+# B18 自锚式悬索桥（正式稿附录 B 表 B.5.2，标准第 102 页）
+code: B18
+gamma: {deck: 0.10, superstructure: 0.55, substructure: 0.30, ancillary: 0.05}
+superstructureParts:
+  - {key: stiffeningGirder, name: 加劲梁, omega: 20}
+  - {key: suspenderAndClamp, name: 吊索及索夹, omega: 20}
+  - {key: mainCable, name: 主缆, omega: 20}
+  - {key: pylonAndSaddle, name: 索塔及索鞍, omega: 20}
+  - {key: anchorageSystem, name: 锚固系统, omega: 10}
+  - {key: bearingAndRestraint, name: 支座及约束体系, omega: 10}
+ancillaryParts:
+  - {key: riverbed, name: 河床及调治构造物, omega: 25}
+  - {key: revetment, name: 翼墙、锥坡、护坡, omega: 25}
+  - {key: otherAncillary, name: 其他附属设施, omega: 50}
+rules:
+  - 悬索桥加劲梁每两个吊点之间划分为 1 个构件
+  - 桥墩指过渡墩或辅助墩，基础包括墩台基础和索塔基础

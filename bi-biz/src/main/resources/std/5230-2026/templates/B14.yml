@@ -1,0 +1,11 @@
+# B14 刚架拱桥（正式稿附录 B 表 B.3.8，标准第 99 页）
+# 注：桥面系无伸缩装置时权重按表 B.3.8 右列取：50/-/30/20。
+code: B14
+gamma: {deck: 0.15, superstructure: 0.45, substructure: 0.35, ancillary: 0.05}
+superstructureParts:
+  - {key: rigidFrameArchSlice, name: 刚架拱片, omega: 50}
+  - {key: lateralBracing, name: 横向联系, omega: 20}
+  - {key: deckSlab, name: 桥面板, omega: 30}
+rules:
+  - 刚架拱桥每组刚架拱片划分为 1 个构件
+  - 桥面系无伸缩装置时权重按表 B.3.8 右列取：桥面铺装 50 / 护栏及人行道 30 / 排水系统 20

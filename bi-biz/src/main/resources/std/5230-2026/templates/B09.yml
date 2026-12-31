@@ -1,0 +1,12 @@
+# B09 空腹式板拱桥（正式稿附录 B 表 B.3.3，标准第 96–97 页）
+# 注：表 B.3.3 桥面系含双列权重：有伸缩装置 40/25/20/15，无伸缩装置 50/-/30/20；
+#     模板存完整含伸缩装置版本，无伸缩时按 B.1.3 / 表 B.3.3 无伸缩列执行。
+code: B09
+gamma: {deck: 0.15, superstructure: 0.45, substructure: 0.35, ancillary: 0.05}
+superstructureParts:
+  - {key: mainArchRing, name: 主拱圈, omega: 55}
+  - {key: spandrelPierWall, name: 腹拱墩和侧墙, omega: 20}
+  - {key: spandrelArchDeck, name: 腹拱圈或桥面板, omega: 25}
+rules:
+  - 空腹式板拱桥主拱圈每跨划分为 1 个构件
+  - 桥面系无伸缩装置时权重按表 B.3.3 右列取：桥面铺装 50 / 护栏及人行道 30 / 排水系统 20

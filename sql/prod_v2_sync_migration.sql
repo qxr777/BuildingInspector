@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS `bi_element` (
   KEY `idx_bi_object_id` (`bi_object_id`),
   KEY `idx_material_durability_id` (`material_durability_id`),
   KEY `idx_name` (`name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='构件表(JTG/T 5230 桥梁构件element;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='构件表(JTG/T 5230 桥梁构件element;与旧bi_component并存,旧表冻结)';
 
 CREATE TABLE IF NOT EXISTS `bi_leaf_object` (
   `id`              BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键',
@@ -211,7 +211,7 @@ CREATE TABLE IF NOT EXISTS `bi_leaf_object` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_leaf_object_code_ver` (`code`, `std_version`),
   KEY `idx_structure_layer` (`structure_layer`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='叶子部件字典(附录B末端部件,跨桥型;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='叶子部件字典(附录B末端部件,跨桥型;桥型模板PART节点经5.5.9多对多表引用,旧bi_object.leaf_object_id单值列冻结)';
 
 CREATE TABLE IF NOT EXISTS `bi_repair_strengthening_structure` (
   `id`          BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键',

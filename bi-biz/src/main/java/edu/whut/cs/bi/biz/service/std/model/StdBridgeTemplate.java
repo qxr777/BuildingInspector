@@ -26,6 +26,15 @@ public class StdBridgeTemplate {
     /** 上部结构部件 */
     private List<StdPartDef> superstructureParts = new ArrayList<>();
 
+    /** 可选覆盖：桥面系部件（空时沿用 shared-layers.yml 的 deck 定义） */
+    private List<StdPartDef> deckParts = new ArrayList<>();
+
+    /** 可选覆盖：下部结构部件（空时沿用 shared-layers.yml 的 substructure 定义） */
+    private List<StdPartDef> substructureParts = new ArrayList<>();
+
+    /** 可选覆盖：附属构造部件（空时沿用 shared-layers.yml 的 ancillary 定义） */
+    private List<StdPartDef> ancillaryParts = new ArrayList<>();
+
     /** 构件划分等特别规则说明 */
     private List<String> rules = new ArrayList<>();
 }

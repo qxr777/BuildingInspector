@@ -185,13 +185,22 @@ public class StandardCatalogLoader {
         for (Map<String, Object> partRow : listOfMaps(root.get("superstructureParts"))) {
             template.getSuperstructureParts().add(parsePartDef(partRow));
         }
+        for (Map<String, Object> partRow : listOfMaps(root.get("deckParts"))) {
+            template.getDeckParts().add(parsePartDef(partRow));
+        }
+        for (Map<String, Object> partRow : listOfMaps(root.get("substructureParts"))) {
+            template.getSubstructureParts().add(parsePartDef(partRow));
+        }
+        for (Map<String, Object> partRow : listOfMaps(root.get("ancillaryParts"))) {
+            template.getAncillaryParts().add(parsePartDef(partRow));
+        }
         template.setRules(stringList(root.get("rules")));
         catalog.getBridgeTemplates().put(template.getCode(), template);
     }
 
     /**
      * 把共享层定义 + 桥型模板展开为可写节点。
-     * B01–B07 完整四结构层；其余桥型仅根桩（停用）。
+     * B01–B21 按 meta.yml 中 structureComplete 决定是否展开四结构层。
      */
     private void materializeNodes(StdCatalog catalog, Map<String, StdLayerDef> sharedByKey) {
         int rootOrder = 0;
@@ -236,7 +245,8 @@ public class StandardCatalogLoader {
                                 "桥型 " + b + " 缺少共享结构层定义: " + layerKey);
                     }
                     layerName = shared.getName();
-                    parts = shared.getParts();
+                    List<StdPartDef> overrideParts = overridePartsForLayer(template, layerKey);
+                    parts = (overrideParts != null && !overrideParts.isEmpty()) ? overrideParts : shared.getParts();
                 }
                 BigDecimal gamma = template.getGamma().get(layerKey);
 
@@ -288,6 +298,19 @@ public class StandardCatalogLoader {
             }
         }
         return codes;
+    }
+
+    private List<StdPartDef> overridePartsForLayer(StdBridgeTemplate template, String layerKey) {
+        if ("deck".equals(layerKey)) {
+            return template.getDeckParts();
+        }
+        if ("substructure".equals(layerKey)) {
+            return template.getSubstructureParts();
+        }
+        if ("ancillary".equals(layerKey)) {
+            return template.getAncillaryParts();
+        }
+        return null;
     }
 
     private String layerProps(String stdVersion, String bridge, String layer, String part) {

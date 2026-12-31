@@ -1,0 +1,198 @@
+{
+  "info": {
+    "_postman_id": "653fab86-ca1f-4364-8928-8ff10de5ee18",
+    "name": "BI-API-V2",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "2988524",
+    "_collection_link": "https://go.postman.co/collection/2988524-653fab86-ca1f-4364-8928-8ff10de5ee18?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "用户登录 /jwt/login",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "// 解析响应体为JSON对象",
+              "var responseJson = pm.response.json();",
+              "",
+              "// 检查响应状态码和code字段，确保响应成功",
+              "if (pm.response.code === 200 && responseJson.code === 0) {",
+              "    // 从JSON对象中提取token",
+              "    var token = responseJson.token;",
+              "    // 将token保存到集合变量中",
+              "    pm.collectionVariables.set(\"token\", token);",
+              "    console.log(\"Token已保存到集合变量中: \" + token);",
+              "} else {",
+              "    console.log(\"响应失败，未获取到有效的token。\");",
+              "}"
+            ],
+            "type": "text/javascript",
+            "packages": {},
+            "requests": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "http://{{host}}:{{port}}/jwt/login?username=znjc_demo&password=admin123",
+          "protocol": "http",
+          "host": [
+            "{{host}}"
+          ],
+          "port": "{{port}}",
+          "path": [
+            "jwt",
+            "login"
+          ],
+          "query": [
+            {
+              "key": "username",
+              "value": "znjc_demo"
+            },
+            {
+              "key": "password",
+              "value": "admin123"
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "V2-生成User离线SQLite",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://{{host}}:{{port}}/api/v2/user/223/sqlite",
+          "protocol": "http",
+          "host": [
+            "{{host}}"
+          ],
+          "port": "{{port}}",
+          "path": [
+            "api",
+            "v2",
+            "user",
+            "223",
+            "sqlite"
+          ],
+          "query": [
+            {
+              "key": "",
+              "value": null,
+              "type": "text",
+              "disabled": true
+            }
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "V2-获取User离线Sqlite",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://{{host}}:{{port}}/api/v2/user/223/sqlite",
+          "protocol": "http",
+          "host": [
+            "{{host}}"
+          ],
+          "port": "{{port}}",
+          "path": [
+            "api",
+            "v2",
+            "user",
+            "223",
+            "sqlite"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "V2-生成基础核心离线Sqlite",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "{{token}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://{{host}}:{{port}}/api/v2/common/sqlite",
+          "protocol": "http",
+          "host": [
+            "{{host}}"
+          ],
+          "port": "{{port}}",
+          "path": [
+            "api",
+            "v2",
+            "common",
+            "sqlite"
+          ]
+        }
+      },
+      "response": []
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "requests": {},
+        "exec": [
+          ""
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "requests": {},
+        "exec": [
+          ""
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "host",
+      "value": "60.205.13.156"
+    },
+    {
+      "key": "port",
+      "value": "8090"
+    },
+    {
+      "key": "token",
+      "value": "1234567890"
+    }
+  ]
+}

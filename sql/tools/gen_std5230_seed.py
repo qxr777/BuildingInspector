@@ -32,7 +32,7 @@ import yaml
 STD_VERSION = "5230-2026"
 LAYER_ORDER = ["deck", "superstructure", "substructure", "ancillary"]
 
-# 叶子部件固定展示顺序（跨桥型去重后的 18 个末端部件）
+# 叶子部件固定展示顺序（跨桥型去重后的 39 个末端部件）
 LEAF_ORDER = [
     ("paving", "桥面铺装", "deck"),
     ("expansionJoint", "伸缩装置", "deck"),
@@ -47,8 +47,32 @@ LEAF_ORDER = [
     ("deckSlab", "桥面板", "superstructure"),
     ("lateralBracing", "横向联系", "superstructure"),
     ("bearing", "支座", "superstructure"),
+    # 拱桥 / 组合体系拱桥上部
+    ("mainArchRing", "主拱圈", "superstructure"),
+    ("spandrelWall", "侧墙", "superstructure"),
+    ("spandrelPierWall", "腹拱墩和侧墙", "superstructure"),
+    ("spandrelArchDeck", "腹拱圈或桥面板", "superstructure"),
+    ("archRib", "拱肋", "superstructure"),
+    ("archBox", "拱箱", "superstructure"),
+    ("trussArchSlice", "桁架拱片", "superstructure"),
+    ("rigidFrameArchSlice", "刚架拱片", "superstructure"),
+    ("hangerOrColumn", "吊索或立柱", "superstructure"),
+    ("deckBeamSlab", "横梁、纵梁及桥面板", "superstructure"),
+    ("tieCable", "系杆索", "superstructure"),
+    ("tieRod", "系杆", "superstructure"),
+    # 悬索桥 / 斜拉桥上部
+    ("stiffeningGirder", "加劲梁", "superstructure"),
+    ("suspenderAndClamp", "吊索及索夹", "superstructure"),
+    ("mainCable", "主缆", "superstructure"),
+    ("pylonAndSaddle", "索塔及索鞍", "superstructure"),
+    ("anchorageSystem", "锚固系统", "superstructure"),
+    ("bearingAndRestraint", "支座及约束体系", "superstructure"),
+    ("stayCable", "斜拉索", "superstructure"),
+    ("pylon", "索塔", "superstructure"),
+    # 下部 / 附属
     ("pierAbutment", "桥墩或桥台", "substructure"),
     ("foundation", "墩台基础", "substructure"),
+    ("anchorageAndSystem", "锚碇及锚固系统", "substructure"),
     ("riverbed", "河床及调治构造物", "ancillary"),
     ("revetment", "翼墙、锥坡、护坡", "ancillary"),
     ("otherAncillary", "其他附属设施", "ancillary"),
@@ -176,6 +200,10 @@ def main():
                          for p in tpl.get("superstructureParts", [])]
             else:
                 layer_name, parts = shared_layers[layer_key]
+                override_key = "%sParts" % layer_key
+                if tpl.get(override_key):
+                    parts = [(p["key"], p["name"], int(p["omega"]))
+                             for p in tpl[override_key]]
             gamma = tpl["gamma"][layer_key]
             layer_code = "%s.layer.%s" % (b_code, layer_key)
             nodes.append((layer_code, layer_name, "%s.root" % b_code,
@@ -254,7 +282,7 @@ def main():
     w("")
 
     # 3) 模板节点（根 parent_id=0/ancestors='0'；其余先插入再按 node_code 回填父链）
-    w("-- ---------- 3. bi_template_object（%d 节点：21 根 + B01-B07 层/部件） ----------"
+    w("-- ---------- 3. bi_template_object（%d 节点：21 根 + B01-B21 层/部件） ----------"
       % len(nodes))
     for code, name, parent, order, status, gamma, omega, props, node_type, is_main in nodes:
         if parent is None:
@@ -313,7 +341,7 @@ def main():
     w("")
 
     # 4) 叶子部件字典（病害类型只挂叶子部件，不挂模板树；不写旧表 bi_template_object_disease_type）
-    w("-- ---------- 4. bi_leaf_object（18 个跨桥型末端部件） ----------")
+    w("-- ---------- 4. bi_leaf_object（%d 个跨桥型末端部件） ----------" % len(LEAF_ORDER))
     for order, (code, name, layer) in enumerate(LEAF_ORDER, start=1):
         w(
             "INSERT INTO `bi_leaf_object` "

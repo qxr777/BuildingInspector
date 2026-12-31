@@ -1,0 +1,11 @@
+# B11 箱形拱桥（正式稿附录 B 表 B.3.5，标准第 98 页）
+# 注：桥面系无伸缩装置时权重按表 B.3.5 右列取：50/-/30/20。
+code: B11
+gamma: {deck: 0.15, superstructure: 0.42, substructure: 0.38, ancillary: 0.05}
+superstructureParts:
+  - {key: archBox, name: 拱箱, omega: 55}
+  - {key: spandrelPierWall, name: 腹拱墩和侧墙, omega: 20}
+  - {key: spandrelArchDeck, name: 腹拱圈或桥面板, omega: 25}
+rules:
+  - 箱形拱桥主拱圈每跨划分为 1 个构件
+  - 桥面系无伸缩装置时权重按表 B.3.5 右列取：桥面铺装 50 / 护栏及人行道 30 / 排水系统 20

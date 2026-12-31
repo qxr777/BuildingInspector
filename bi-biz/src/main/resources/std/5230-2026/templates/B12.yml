@@ -1,0 +1,12 @@
+# B12 双曲拱桥（正式稿附录 B 表 B.3.6，标准第 98 页）
+# 注：桥面系无伸缩装置时权重按表 B.3.6 右列取：50/-/30/20。
+code: B12
+gamma: {deck: 0.15, superstructure: 0.48, substructure: 0.32, ancillary: 0.05}
+superstructureParts:
+  - {key: mainArchRing, name: 主拱圈, omega: 50}
+  - {key: lateralBracing, name: 横向联系, omega: 10}
+  - {key: spandrelPierWall, name: 腹拱墩和侧墙, omega: 20}
+  - {key: spandrelArchDeck, name: 腹拱圈或桥面板, omega: 20}
+rules:
+  - 双曲拱桥主拱圈每跨划分为 1 个构件
+  - 桥面系无伸缩装置时权重按表 B.3.6 右列取：桥面铺装 50 / 护栏及人行道 30 / 排水系统 20

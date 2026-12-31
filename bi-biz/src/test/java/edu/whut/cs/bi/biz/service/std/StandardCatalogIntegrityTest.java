@@ -40,8 +40,16 @@ class StandardCatalogIntegrityTest {
             // 梁桥上部
             "slab", "hinge", "mainGirder", "diaphragm", "boxGirder",
             "steelMainGirder", "deckSlab", "lateralBracing", "bearing",
+            // 拱桥 / 组合体系拱桥上部
+            "mainArchRing", "spandrelWall", "spandrelPierWall", "spandrelArchDeck",
+            "archRib", "archBox", "trussArchSlice", "rigidFrameArchSlice",
+            "hangerOrColumn", "deckBeamSlab", "tieCable", "tieRod",
+            // 悬索桥 / 斜拉桥上部
+            "stiffeningGirder", "suspenderAndClamp", "mainCable", "pylonAndSaddle",
+            "anchorageSystem", "bearingAndRestraint", "stayCable", "pylon",
             // 下部 / 附属
-            "pierAbutment", "foundation", "riverbed", "revetment", "otherAncillary"));
+            "pierAbutment", "foundation", "anchorageAndSystem",
+            "riverbed", "revetment", "otherAncillary"));
 
     private static StdCatalog catalog;
     private static List<StdTemplateNode> nodes;
@@ -184,8 +192,12 @@ class StandardCatalogIntegrityTest {
     void testPartLeaves() {
         List<StdPartDef> allParts = new ArrayList<>();
         catalog.getSharedLayers().forEach(layer -> allParts.addAll(layer.getParts()));
-        catalog.getBridgeTemplates().values()
-                .forEach(tpl -> allParts.addAll(tpl.getSuperstructureParts()));
+        catalog.getBridgeTemplates().values().forEach(tpl -> {
+            allParts.addAll(tpl.getSuperstructureParts());
+            allParts.addAll(tpl.getDeckParts());
+            allParts.addAll(tpl.getSubstructureParts());
+            allParts.addAll(tpl.getAncillaryParts());
+        });
         for (StdPartDef part : allParts) {
             for (String leaf : part.getLeaves()) {
                 assertTrue(KNOWN_PART_KEYS.contains(leaf),
