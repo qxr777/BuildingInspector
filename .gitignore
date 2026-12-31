@@ -74,3 +74,5 @@ doc/*
 /app-end/user_stage*.db
 /app-end/user_stage*.db-shm
 /app-end/user_stage*.db-wal
+
+.claude/
