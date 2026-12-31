@@ -190,9 +190,9 @@ class SqliteServiceTest {
         property.setName("桥梁属性");
 
         doReturn(Collections.singletonList(project)).when(projectMapper).selectProjectList(any(Project.class), eq(userId), eq(null));
-        doReturn(Collections.singletonList(task)).when(taskMapper).selectFullTaskListByProjectId(1001L);
+        doReturn(Collections.singletonList(task)).when(taskMapper).selectFullTaskListByProjectIds(Collections.singletonList(1001L));
         doReturn(Collections.singletonList(building)).when(buildingMapper).selectBuildingsByIds(Collections.singletonList(3001L));
-        doReturn(Collections.singletonList(property)).when(propertyMapper).selectAllChildrenById(88L);
+        doReturn(Collections.singletonList(property)).when(propertyMapper).selectAllChildrenByIds(Collections.singletonList(88L));
 
         doReturn("bucket-test").when(minioConfig).getBucketName();
         doReturn(null).when(minioClient).putObject(any());
@@ -480,19 +480,20 @@ class SqliteServiceTest {
 
         doReturn(Collections.singletonList(project)).when(projectMapper)
                 .selectProjectList(any(Project.class), eq(userId), eq(null));
-        doReturn(Collections.singletonList(task)).when(taskMapper).selectFullTaskListByProjectId(1002L);
+        doReturn(Collections.singletonList(task)).when(taskMapper)
+                .selectFullTaskListByProjectIds(Collections.singletonList(1002L));
         doReturn(Collections.singletonList(building)).when(buildingMapper)
                 .selectBuildingsByIds(Collections.singletonList(3002L));
         doReturn(Collections.singletonList(rootObj)).when(biObjectMapper)
-                .selectBiObjectsByIds(Collections.singletonList(100L));
-        doReturn(new ArrayList<BiObject>()).when(biObjectMapper).selectChildrenById(100L);
+                .selectObjectsAndChildrenByRootIds(Collections.singletonList(100L));
         doReturn(Collections.singletonList(element)).when(elementMapper)
                 .selectElementsByBiObjectIds(Collections.singletonList(100L));
         doReturn(Collections.singletonList(rel)).when(spanElementPartMapper)
                 .selectBySpanIds(Collections.singletonList(100L));
         doReturn(new ArrayList<Disease>()).when(diseaseMapper)
                 .selectDiseasesByBuildingIds(Collections.singletonList(3002L));
-        doReturn(new ArrayList<Attachment>()).when(attachmentService).getAttachmentBySubjectIds(anyList());
+        doReturn(new ArrayList<Attachment>()).when(attachmentService)
+                .getAttachmentBySubjectIdsAndType(anyList(), any(Integer.class));
 
         AssessManualInput manual = new AssessManualInput();
         manual.setId(601L);

@@ -22,5 +22,7 @@ public interface AttachmentService  {
 
     List<Attachment> getAttachmentBySubjectIds(List<Long> subjectIds);
 
+    List<Attachment> getAttachmentBySubjectIdsAndType(List<Long> subjectIds, Integer type);
+
     List<Attachment> selectAttachmentByMinio(List<Long> minios);
 }

@@ -112,4 +112,9 @@ public interface TaskMapper
      * 通过项目id查询完整任务列表
      */
     List<Task> selectFullTaskListByProjectId(Long projectId);
+
+    /**
+     * 通过项目ids批量查询完整任务列表
+     */
+    List<Task> selectFullTaskListByProjectIds(@Param("projectIds") List<Long> projectIds);
 }

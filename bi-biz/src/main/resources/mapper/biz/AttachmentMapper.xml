@@ -66,6 +66,15 @@
         </foreach>
     </select>
 
+    <select id="selectBySubjectIdsAndType" resultMap="AttachmentResult">
+        <include refid="selectAttachmentVo"/>
+        WHERE subject_id IN
+        <foreach item="id" collection="subjectIds" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND type = #{type}
+    </select>
+
     <select id="selectAttachmentByMinio" parameterType="java.util.List" resultMap="AttachmentResult">
         select * from bi_attachment
         WHERE minio_id IN

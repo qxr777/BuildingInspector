@@ -42,6 +42,8 @@ public interface AttachmentMapper {
 
     List<Attachment> selectBySubjectIds(@Param("subjectIds") List<Long> subjectIds);
 
+    List<Attachment> selectBySubjectIdsAndType(@Param("subjectIds") List<Long> subjectIds, @Param("type") Integer type);
+
     List<Attachment> selectAttachmentByMinio(@Param("minios") List<Long> minios);
 
     /**

@@ -130,6 +130,14 @@ public interface PropertyMapper {
     public List<Property> selectAllChildrenById(Long id);
 
     /**
+     * 根据多个属性根节点ID批量查询所有子节点
+     *
+     * @param ids 属性根节点ID列表
+     * @return 所有子节点列表（去重）
+     */
+    List<Property> selectAllChildrenByIds(@Param("ids") List<Long> ids);
+
+    /**
      * 根据属性名称和属性根节点ID查询属性
      *
      * @param propertyRootId 属性根节点ID

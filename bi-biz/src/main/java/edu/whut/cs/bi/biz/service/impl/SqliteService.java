@@ -115,18 +115,25 @@ public class SqliteService {
         if (userId == null)
             return null;
 
+        long t0 = System.currentTimeMillis();
         log.info("[SQLite] 开始为用户 {} 生成核心表 SQLite (同步)", userId);
         File sqliteFile = null;
         try {
             sqliteFile = doGenerateUserSqlite(userId);
+            long tGen = System.currentTimeMillis();
             if (sqliteFile != null && sqliteFile.exists()) {
+                long fileSize = sqliteFile.length();
                 String fileMapId = uploadToMinio(sqliteFile, "user_" + userId + ".db");
-                updateUserSqliteRef(userId, fileMapId, sqliteFile.length());
-                log.info("[SQLite] 用户 {} 核心包上传成功 (同步)", userId);
-                return getUserSqliteUrl(userId);
+                long tUpload = System.currentTimeMillis();
+                updateUserSqliteRef(userId, fileMapId, fileSize);
+                SqliteVo vo = getUserSqliteUrl(userId);
+                long tEnd = System.currentTimeMillis();
+                log.info("[SQLite] 用户 {} 核心包上传成功 (同步) | 总耗时={}ms (生成={}ms, 上传MinIO={}ms, 更新引用={}ms, 大小={}KB)",
+                        userId, tEnd - t0, tGen - t0, tUpload - tGen, tEnd - tUpload, fileSize / 1024);
+                return vo;
             }
         } catch (Exception e) {
-            log.error("[SQLite] 用户 {} 生成失败 (同步)", userId, e);
+            log.error("[SQLite] 用户 {} 生成失败 (同步) | 耗时={}ms", userId, System.currentTimeMillis() - t0, e);
         } finally {
             cleanupTempFile(sqliteFile);
         }
@@ -200,32 +207,38 @@ public class SqliteService {
             insertBuildings(conn, buildings);
 
             // 递归查询 Inspection Data (Objects -> Elements -> Diseases)
-            exportInspectionData(conn, bIds);
+            exportInspectionData(conn, bIds, buildings);
             conn.commit();
         }
         return tempFile;
     }
 
     private File doGenerateUserSqlite(Long userId) throws Exception {
+        long tStart = System.currentTimeMillis();
         // 1. 获取关联项目
         List<Project> projects = projectMapper.selectProjectList(new Project(), userId, null);
         if (projects.isEmpty())
             return null;
+        long tProjects = System.currentTimeMillis();
 
-        List<Long> pIds = projects.stream().map(Project::getId).collect(Collectors.toList());
+        List<Long> pIds = projects.stream().map(Project::getId).distinct().collect(Collectors.toList());
 
-        // 2. 获取关联任务
-        List<Task> tasks = new ArrayList<>();
-        for (Long pid : pIds) {
-            tasks.addAll(taskMapper.selectFullTaskListByProjectId(pid));
-        }
+        // 2. 批量获取关联任务（消除按项目 N+1）
+        List<Task> tasks = pIds.isEmpty() ? Collections.emptyList()
+                : taskMapper.selectFullTaskListByProjectIds(pIds);
+        long tTasks = System.currentTimeMillis();
 
-        // 3. 获取所有桥梁记录
+        // 3. 获取所有桥梁记录（仅查一次，后续复用传入 exportInspectionData）
         List<Long> bIds = tasks.stream().map(Task::getBuildingId).filter(Objects::nonNull).distinct()
                 .collect(Collectors.toList());
         List<Building> buildings = bIds.isEmpty() ? Collections.emptyList() : buildingMapper.selectBuildingsByIds(bIds);
+        long tBuildings = System.currentTimeMillis();
 
         File tempFile = File.createTempFile("user_" + userId + "_", ".db");
+        long tAssess = tBuildings;
+        long tInspect = tBuildings;
+        long tProps = tBuildings;
+        int propCount = 0;
         try (Connection conn = connect(tempFile)) {
             // 合并创建用户级与桥梁检查级相关的所有表（新标 bi_element 链）
             createTables(conn, "bi_project", "bi_building", "bi_task", "bi_object", "bi_element", "bi_disease",
@@ -243,32 +256,43 @@ public class SqliteService {
                 insertAssessAbsentMarks(conn, assessAbsentMarkMapper.selectByTaskIds(taskIds));
                 insertAssessSingleControlMarks(conn, assessSingleControlMarkMapper.selectByTaskIds(taskIds));
             }
+            tAssess = System.currentTimeMillis();
 
             // 4. 将所有关联桥梁的检查数据 (部件结构树、病害、照片等) 直接装填入此单一 DB
             if (!bIds.isEmpty()) {
-                exportInspectionData(conn, bIds);
+                exportInspectionData(conn, bIds, buildings);
+                tInspect = System.currentTimeMillis();
 
-                // 获取并插入桥梁相关的属性数据 (bi_property)
+                // 批量获取并插入桥梁相关的属性数据 (bi_property，消除按桥梁 N+1)
                 List<Long> rootPropertyIds = buildings.stream()
                         .map(Building::getRootPropertyId)
                         .filter(Objects::nonNull)
                         .distinct()
                         .collect(Collectors.toList());
                 if (!rootPropertyIds.isEmpty()) {
-                    List<Property> properties = new ArrayList<>();
-                    for (Long rootId : rootPropertyIds) {
-                        List<Property> tree = propertyMapper.selectAllChildrenById(rootId);
-                        if (tree != null) {
-                            properties.addAll(tree);
-                        }
-                    }
-                    if (!properties.isEmpty()) {
+                    List<Property> properties = propertyMapper.selectAllChildrenByIds(rootPropertyIds);
+                    if (properties != null && !properties.isEmpty()) {
+                        propCount = properties.size();
                         insertProperties(conn, properties);
                     }
                 }
+                tProps = System.currentTimeMillis();
+            } else {
+                tInspect = tAssess;
+                tProps = tAssess;
             }
             conn.commit();
         }
+        long tCommit = System.currentTimeMillis();
+        log.info("[SQLite] 用户 {} 构包明细 | 总耗时={}ms | projects={}({}ms), tasks={}({}ms), buildings={}({}ms), 人工判定={}ms, inspection={}ms, properties={}({}ms), commit={}ms",
+                userId, tCommit - tStart,
+                projects.size(), tProjects - tStart,
+                tasks.size(), tTasks - tProjects,
+                buildings.size(), tBuildings - tTasks,
+                tAssess - tBuildings,
+                tInspect - tAssess,
+                propCount, tProps - tInspect,
+                tCommit - tProps);
         return tempFile;
     }
 
@@ -327,8 +351,8 @@ public class SqliteService {
         return tempFile;
     }
 
-    private void exportInspectionData(Connection conn, List<Long> buildingIds) throws Exception {
-        List<Building> buildings = buildingMapper.selectBuildingsByIds(buildingIds);
+    private void exportInspectionData(Connection conn, List<Long> buildingIds, List<Building> buildings) throws Exception {
+        long tStart = System.currentTimeMillis();
         // 双树下发：同时收集旧规范树根(rootObjectId) + 新规范树根(newRootObjectId)，
         // 支撑新规范病害发展趋势对多期历史检测数据的比对。
         List<Long> rootObjectIds = new ArrayList<>();
@@ -338,13 +362,13 @@ public class SqliteService {
         }
         rootObjectIds = rootObjectIds.stream().distinct().collect(Collectors.toList());
 
-        List<BiObject> allObjects = new ArrayList<>();
-        for (Long rootId : rootObjectIds) {
-            allObjects.addAll(biObjectMapper.selectBiObjectsByIds(Collections.singletonList(rootId)));
-            List<BiObject> children = biObjectMapper.selectChildrenById(rootId);
-            if (children != null)
-                allObjects.addAll(children);
+        // 批量递归查询所有树根及其子节点（消除 2*N 循环往返与无用自连接）
+        List<BiObject> allObjects = rootObjectIds.isEmpty() ? Collections.emptyList()
+                : biObjectMapper.selectObjectsAndChildrenByRootIds(rootObjectIds);
+        if (allObjects == null) {
+            allObjects = Collections.emptyList();
         }
+        long tObj = System.currentTimeMillis();
 
         List<Long> oIds = allObjects.stream().map(BiObject::getId).distinct().collect(Collectors.toList());
         List<Element> elements = oIds.isEmpty() ? Collections.emptyList()
@@ -353,25 +377,31 @@ public class SqliteService {
         List<Long> dIds = diseases.stream().map(Disease::getId).collect(Collectors.toList());
         List<DiseaseDetail> details = dIds.isEmpty() ? Collections.emptyList()
                 : diseaseDetailMapper.selectDiseaseDetailsByDiseaseIds(dIds);
+        long tEd = System.currentTimeMillis();
 
         List<Attachment> attachments = new ArrayList<>();
         if (!dIds.isEmpty())
             attachments.addAll(attachmentService.getAttachmentBySubjectIds(dIds));
-        
+
         // 导出构件-桥跨-部件映射 (2026新标 bi_span_element_part, App端锚定；一次 IN 批量查询)
         List<SpanElementPart> spanRels = oIds.isEmpty() ? Collections.emptyList()
                 : spanElementPartMapper.selectBySpanIds(oIds);
 
         if (!buildingIds.isEmpty()) {
-            // 桥梁正/侧立面照片(type=6)按 building_id 挂载，与病害附件(subject=病害id)空间隔离
-            attachments.addAll(attachmentService.getAttachmentBySubjectIds(buildingIds).stream()
-                    .filter(a -> Integer.valueOf(6).equals(a.getType())).collect(Collectors.toList()));
+            // 桥梁正/侧立面照片(type=6)按 building_id 挂载，SQL 层过滤类型减少无效行传输
+            List<Attachment> bAtts = attachmentService.getAttachmentBySubjectIdsAndType(buildingIds, 6);
+            if (bAtts != null) {
+                attachments.addAll(bAtts);
+            }
         }
         if (!oIds.isEmpty()) {
-            // 部件当前照片(type=8)挂载在 PART 节点(bi_object)上，通道A上传后需能随包回读
-            attachments.addAll(attachmentService.getAttachmentBySubjectIds(oIds).stream()
-                    .filter(a -> Integer.valueOf(8).equals(a.getType())).collect(Collectors.toList()));
+            // 部件当前照片(type=8)挂载在 PART 节点(bi_object)上，SQL 层过滤类型减少无效行传输
+            List<Attachment> oAtts = attachmentService.getAttachmentBySubjectIdsAndType(oIds, 8);
+            if (oAtts != null) {
+                attachments.addAll(oAtts);
+            }
         }
+        long tAtt = System.currentTimeMillis();
 
         // 搜集所有关联的文件 ID (原图和缩略图)
         List<Long> mIds = attachments.stream()
@@ -380,6 +410,7 @@ public class SqliteService {
                 .distinct()
                 .collect(Collectors.toList());
         List<FileMap> fMaps = mIds.isEmpty() ? Collections.emptyList() : fileMapMapper.selectFileMapByIds(mIds);
+        long tFm = System.currentTimeMillis();
 
         insertBiObjects(conn, allObjects);
         insertElements(conn, elements);
@@ -390,6 +421,14 @@ public class SqliteService {
         if (!spanRels.isEmpty()) {
             insertSpanElementParts(conn, spanRels);
         }
+        long tWrite = System.currentTimeMillis();
+        log.info("[SQLite] exportInspectionData 明细 | 总耗时={}ms | roots={}, objects={}({}ms), elements={}/diseases={}/details={}({}ms), spanRels={}/attachments={}({}ms), fileMaps={}({}ms), writeSQLite={}ms",
+                tWrite - tStart,
+                rootObjectIds.size(), allObjects.size(), tObj - tStart,
+                elements.size(), diseases.size(), details.size(), tEd - tObj,
+                spanRels.size(), attachments.size(), tAtt - tEd,
+                fMaps.size(), tFm - tAtt,
+                tWrite - tFm);
     }
 
     // ======================== 辅助方法 ========================

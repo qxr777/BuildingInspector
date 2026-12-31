@@ -73,6 +73,11 @@ public class AttachmentServiceImpl  implements AttachmentService {
     }
 
     @Override
+    public List<Attachment> getAttachmentBySubjectIdsAndType(List<Long> subjectIds, Integer type) {
+        return attachmentMapper.selectBySubjectIdsAndType(subjectIds, type);
+    }
+
+    @Override
     public List<Attachment> selectAttachmentByMinio(List<Long> minios) {
         return attachmentMapper.selectAttachmentByMinio(minios);
     }

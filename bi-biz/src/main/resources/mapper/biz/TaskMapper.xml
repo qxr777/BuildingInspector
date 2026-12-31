@@ -282,4 +282,12 @@
         where t.del_flag = '0' and t.project_id = #{projectId}
     </select>
 
+    <select id="selectFullTaskListByProjectIds" resultMap="TaskResult">
+        <include refid="selectTaskVo"/>
+        where t.del_flag = '0' and t.project_id in
+        <foreach item="projectId" collection="projectIds" open="(" separator="," close=")">
+            #{projectId}
+        </foreach>
+    </select>
+
 </mapper>

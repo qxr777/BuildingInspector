@@ -193,6 +193,14 @@ public interface BiObjectMapper {
      */
     public List<BiObject> selectBiObjectsByIds(List<Long> ids);
 
+    /**
+     * 根据多个根节点ID一次性递归查询根节点及其所有未删除子节点（不含children级联，避免行膨胀）
+     *
+     * @param rootIds 根节点ID列表
+     * @return 根节点及所有子节点列表
+     */
+    List<BiObject> selectObjectsAndChildrenByRootIds(@Param("rootIds") List<Long> rootIds);
+
 
     /**
      * 批量更新祖先节点的构件数量

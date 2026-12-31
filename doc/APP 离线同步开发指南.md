@@ -172,31 +172,31 @@ ORDER BY lo.id, dt.id;
 **端到端实测耗时参考（`AppOfflineWorkflowE2ETest`，3 条病害 / 5 张测试 JPEG 共 1.53 MB）：**
 
 ```text
-========== [E2E-APP-001] 各步骤耗时汇总（总计 101084 ms） ==========
-   1. 前置·阶段0 云端建桥/建项目/关联用户/下发任务                                       605 ms (  0.6%) | projectId=358, buildingId=21927, taskId=20961
-   2. 前置·阶段1 下载 common.db                                             213 ms (  0.2%) | 大小=284.0 KB, url=http://59.110.81.142:9000/public/f3/f3a8334d45974a618d805c0eeef2d477.db
-   3. 前置·阶段1 解析 common.db 桥型模板与 LEAF_OBJECT 允许病害                     1044 ms (  1.0%) | 模板节点=15, 选用病害=SLB-I-01,SLB-I-02,SLB-I-03
-   4. 前置·阶段1 JWT 登录 (POST /jwt/login)                                 176 ms (  0.2%) | user=znjc_demo, userId=227
-   5. 前置·阶段1 查询 user.db 地址 (GET /api/v2/user/{id}/sqlite)             180 ms (  0.2%) | 命中已有 user.db，跳过重新生成 | url=http://59.110.81.142:9000/public/92/922dd95715b94793be5566f053f5cd8a.db
-   6. 前置·阶段1 下载 user.db 并校验                                           192 ms (  0.2%) | 大小=396.0 KB（复用已有包）
-   7. 前置·阶段2 本地 SQLite 逆序写入 SPAN + B01 模板树                              8 ms (  0.0%) | SPAN=4, LAYER=4, PART=11
-   8. 第一批同步·步骤10 抽取增量行并 snake_case → camelCase 组装                       3 ms (  0.0%) | objects=19
-   9. 第一批同步·步骤11 POST /api/v2/sync/upload（落库 + 重建 user.db）          45503 ms ( 45.0%) | code=0, url=http://59.110.81.142:9000/public/c9/c9bf2b0300284887989e0e07026ec2cd.db, size=408 KB
-  10. 第一批同步·步骤12 校验服务端结构树落库与父链                                        620 ms (  0.6%) | 已核对全部 15 个模板节点及桥梁未改动
-  11. 第二批·步骤1-2 冻结写入 + 生成 5 张测试 JPEG 与 uploadUuid                     180 ms (  0.2%) | 病害数=3, 图片数=5, 总大小=1.53 MB
-  12. 第二批·步骤3-4 POST /api/v2/sync/attachment/query（presign 前批量回查 5 项）      129 ms (  0.1%) | 全部 5 项 uploaded=false
-  13. 第二批·步骤5-6 POST /api/v2/sync/attachment/oss/presign（批量签发 5 个 PUT URL）      283 ms (  0.3%) | 已签发 5 个 PUT URL
-  14. 第二批·步骤7 PUT <uploadUrl> 直传 5 张原图至阿里云 OSS                        721 ms (  0.7%) | 5 张全部 HTTP 200, 总大小=1.53 MB
-  15. 第二批·步骤8-9 POST /api/v2/sync/attachment/oss/confirm（批量校验并登记 5 项）     1801 ms (  1.8%) | minioIds=[1610697, 1610698, 1610699, 1610700, 1610701], thumbMinioId 均为 null
-  16. 第二批·步骤3-4(复查) POST /api/v2/sync/attachment/query（confirm 后批量回查 5 项）      296 ms (  0.3%) | 全部 5 项 uploaded=true 且 minioId 一致
-  17. 第二批·步骤10 回填 minioId 并写入本地 SQLite + 组装载荷                          10 ms (  0.0%) | elements=1, diseases=3, diseaseDetails=3, attachments=5
-  18. 第二批·步骤11 POST /api/v2/sync/upload（构件/病害/附件/判定落库 + 重建 user.db）    45964 ms ( 45.5%) | code=0, url=http://59.110.81.142:9000/public/5b/5b75a33796344ba78e32369060a7d788.db, size=408 KB
-  19. 第二批·步骤12 校验落库结果（构件/锚定/3条病害/3条详情/5条附件/人工判定）                     2363 ms (  2.3%) | 3条病害(附件数2/2/1)、3条详情、5条附件与人工判定断言全部通过
-  20. 第二批·步骤12(续) 校验 5 个 oss:// 双存储路由并读回原图字节                          773 ms (  0.8%) | 全部 5 个 oss:// 记录均读回原始字节一致
+========== [E2E-APP-001] 各步骤耗时汇总（总计 17913 ms） ==========
+   1. 前置·阶段0 云端建桥/建项目/关联用户/下发任务                                       534 ms (  3.0%) | projectId=359, buildingId=21928, taskId=20962
+   2. 前置·阶段1 下载 common.db                                             232 ms (  1.3%) | 大小=284.0 KB, url=http://59.110.81.142:9000/public/f3/f3a8334d45974a618d805c0eeef2d477.db
+   3. 前置·阶段1 解析 common.db 桥型模板与 LEAF_OBJECT 允许病害                     1261 ms (  7.0%) | 模板节点=15, 选用病害=SLB-I-01,SLB-I-02,SLB-I-03
+   4. 前置·阶段1 JWT 登录 (POST /jwt/login)                                 142 ms (  0.8%) | user=znjc_demo, userId=227
+   5. 前置·阶段1 查询 user.db 地址 (GET /api/v2/user/{id}/sqlite)             127 ms (  0.7%) | 命中已有 user.db，跳过重新生成 | url=http://59.110.81.142:9000/public/92/922dd95715b94793be5566f053f5cd8a.db
+   6. 前置·阶段1 下载 user.db 并校验                                           193 ms (  1.1%) | 大小=396.0 KB（复用已有包）
+   7. 前置·阶段2 本地 SQLite 逆序写入 SPAN + B01 模板树                              6 ms (  0.0%) | SPAN=4, LAYER=4, PART=11
+   8. 第一批同步·步骤10 抽取增量行并 snake_case → camelCase 组装                       2 ms (  0.0%) | objects=19
+   9. 第一批同步·步骤11 POST /api/v2/sync/upload（落库 + 重建 user.db）           5558 ms ( 31.0%) | code=0, url=http://59.110.81.142:9000/public/b5/b5ace232f31746cfab8368356bb5a9d3.db, size=392 KB
+  10. 第一批同步·步骤12 校验服务端结构树落库与父链                                        537 ms (  3.0%) | 已核对全部 15 个模板节点及桥梁未改动
+  11. 第二批·步骤1-2 冻结写入 + 生成 5 张测试 JPEG 与 uploadUuid                     139 ms (  0.8%) | 病害数=3, 图片数=5, 总大小=1.53 MB
+  12. 第二批·步骤3-4 POST /api/v2/sync/attachment/query（presign 前批量回查 5 项）      107 ms (  0.6%) | 全部 5 项 uploaded=false
+  13. 第二批·步骤5-6 POST /api/v2/sync/attachment/oss/presign（批量签发 5 个 PUT URL）      231 ms (  1.3%) | 已签发 5 个 PUT URL
+  14. 第二批·步骤7 PUT <uploadUrl> 直传 5 张原图至阿里云 OSS                        744 ms (  4.2%) | 5 张全部 HTTP 200, 总大小=1.53 MB
+  15. 第二批·步骤8-9 POST /api/v2/sync/attachment/oss/confirm（批量校验并登记 5 项）     1386 ms (  7.7%) | minioIds=[1610704, 1610705, 1610706, 1610707, 1610708], thumbMinioId 均为 null
+  16. 第二批·步骤3-4(复查) POST /api/v2/sync/attachment/query（confirm 后批量回查 5 项）      281 ms (  1.6%) | 全部 5 项 uploaded=true 且 minioId 一致
+  17. 第二批·步骤10 回填 minioId 并写入本地 SQLite + 组装载荷                          11 ms (  0.1%) | elements=1, diseases=3, diseaseDetails=3, attachments=5
+  18. 第二批·步骤11 POST /api/v2/sync/upload（构件/病害/附件/判定落库 + 重建 user.db）     5335 ms ( 29.8%) | code=0, url=http://59.110.81.142:9000/public/ee/ee80fe816aed4c2a8c59434a31bb1343.db, size=392 KB
+  19. 第二批·步骤12 校验落库结果（构件/锚定/3条病害/3条详情/5条附件/人工判定）                      526 ms (  2.9%) | 3条病害(附件数2/2/1)、3条详情、5条附件与人工判定断言全部通过
+  20. 第二批·步骤12(续) 校验 5 个 oss:// 双存储路由并读回原图字节                          545 ms (  3.0%) | 全部 5 个 oss:// 记录均读回原始字节一致
 =================================================================================
 ```
 
-> **瓶颈观察**：总耗时约 101 秒，其中两次 `POST /api/v2/sync/upload`（第 9、18 步）合计占 **90.5%**（约 91.5 秒），主因是接口内同步全量重建 `user.db` 并上传 MinIO（详见 §8.2 第 15 项，App 端请求超时务必按 §3.2 设置 ≥60~120 秒）；而 5 张照片（1.53 MB）走阿里云 OSS 直传全流程（回查 + 预签名 + 直传 + 确认 + 复查）合计仅约 **3.2 秒**（3.2%）。
+> **瓶颈观察**：经 `SqliteService` 批量查询去 N+1、消除 `bi_building` 重复查询及附件类型下推过滤后，端到端总耗时从 **101,084 ms** 降至 **17,913 ms**（缩短 **82.3%**）；两次 `POST /api/v2/sync/upload`（第 9、18 步）分别从 **45.5 s / 46.0 s** 降至 **5.56 s / 5.34 s**（合计占比降至 **60.8%**）。剩余耗时仍集中在接口内同步重建并上传 `user.db`（App 端请求超时仍建议按 §3.2 设置 ≥60~120 秒）；5 张照片（1.53 MB）走阿里云 OSS 直传全流程（回查 + 预签名 + 直传 + 确认 + 复查）合计仅约 **2.75 秒**（15.4%）。
 
 ---
 
