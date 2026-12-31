@@ -854,13 +854,8 @@ SHOW TABLES LIKE 'bi_span_component_part';                 -- 期望 0 行（空
 | `bi-biz` | `SyncUploadAssessMarksTest` | 单测 / 10 | 人工判定三数组增/改/物理删/反查阻断/值域校验 |
 | `bi-biz` | `SyncUploadServiceImplTest` | 单测 / 9 | `bi_object` 收敛失败/`parentUuid` 校验、`element`/`disease`/`diseaseDetail` 外键阻断、删病害局部级联 |
 | `bi-biz` | `SqliteServiceTest` | 单测 / 7 | 两类包表清单、DDL、`upload_uuid` 列断言 |
-| `ruoyi-admin` | `BatchAttachmentUploadE2ETest` | E2E / 6 | 真实 MinIO+MySQL：批量/幂等/回查/混合失败/双 id 回填/旧模式 |
-| `ruoyi-admin` | `AttachmentSyncUploadE2ETest` | E2E / 5 | 病害/桥梁/PART 路由、物理删、`attachment_count` 重算、跨批回查 |
-| `ruoyi-admin` | `NewChainSyncUploadE2ETest` | E2E / 4 | 5230 新链整链、更新幂等、锚定硬校验、逻辑/物理删 |
-| `ruoyi-admin` | `PostSyncUploadE2ETest` | E2E / 10 | MockMvc + JWT 全链 |
-| `ruoyi-admin` | `SyncUploadE2ETest` | E2E / 6 | Service 层更新/删除/乱序树/空载荷 |
-| `ruoyi-admin` | `SyncSqliteClosedLoopE2ETest` | E2E / 5 | 外部真实服务闭环（无 `localhost:80` 自动跳过） |
-| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 真实 SQLite + 两批同步 + MinIO + 人工判定落库（评定段已清理） |
+| `ruoyi-admin` | `OssV2AttachmentE2ETest` | E2E / 8 | 真实阿里云 OSS：presign/PUT/confirm、幂等、归属校验、Content-Type、混合失败、控制器校验 |
+| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 真实 SQLite + 两批同步 + 阿里云 OSS 直传 + 人工判定落库（评定段已清理） |
 
 ### 11.2 本地执行命令（JDK 17 + Docker MySQL 3307 + MinIO 9000）
 

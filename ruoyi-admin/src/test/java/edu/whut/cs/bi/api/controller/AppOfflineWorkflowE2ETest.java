@@ -3,8 +3,7 @@ package edu.whut.cs.bi.api.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.RuoYiApplication;
-import com.ruoyi.common.core.domain.AjaxResult;
-import edu.whut.cs.bi.biz.config.MinioConfig;
+import edu.whut.cs.bi.api.service.OssV2AttachmentService;
 import edu.whut.cs.bi.biz.domain.AssessAbsentMark;
 import edu.whut.cs.bi.biz.domain.AssessManualInput;
 import edu.whut.cs.bi.biz.domain.Attachment;
@@ -18,9 +17,7 @@ import edu.whut.cs.bi.biz.domain.FileMap;
 import edu.whut.cs.bi.biz.domain.SpanElementPart;
 import edu.whut.cs.bi.biz.domain.Task;
 import edu.whut.cs.bi.biz.domain.vo.SqliteVo;
-import edu.whut.cs.bi.biz.domain.vo.UploadItemResultVo;
-import edu.whut.cs.bi.biz.mapper.AssessAbsentMarkMapper;
-import edu.whut.cs.bi.biz.mapper.AssessManualInputMapper;
+import edu.whut.cs.bi.biz.mapper.AssessAbsentMarkMapper;import edu.whut.cs.bi.biz.mapper.AssessManualInputMapper;
 import edu.whut.cs.bi.biz.mapper.AttachmentMapper;
 import edu.whut.cs.bi.biz.mapper.BiObjectMapper;
 import edu.whut.cs.bi.biz.mapper.BuildingMapper;
@@ -31,10 +28,10 @@ import edu.whut.cs.bi.biz.mapper.ElementMapper;
 import edu.whut.cs.bi.biz.mapper.FileMapMapper;
 import edu.whut.cs.bi.biz.mapper.SpanElementPartMapper;
 import edu.whut.cs.bi.biz.mapper.TaskMapper;
+import edu.whut.cs.bi.biz.service.IFileMapService;
 import edu.whut.cs.bi.biz.service.impl.SqliteService;
-import io.minio.MinioClient;
-import io.minio.StatObjectArgs;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -44,7 +41,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -54,7 +52,11 @@ import org.springframework.transaction.annotation.Transactional;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.math.BigDecimal;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -75,8 +77,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -94,20 +99,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>第一批 sync/upload（JWT + MockMvc，走真实控制器/十二段管线，buildings 为空数组）；
  *       现场新增节点的父链指向云端既存 UNIT，由管线 UUID 反查云端回查兜底落库；</li>
  *   <li>App 在构件页继续录入：element + 锚定 + 病害(EDI 标度2) + 缺损详情，
- *       拍照走真实预上传（MinIO 原图+缩略图）后回填附件元数据，
+ *       拍照走 OSS 直传唯一通道（presign → 真实 PUT 阿里云 → confirm 登记 oss:// 记录，
+ *       服务端不再生成缩略图）后回填附件元数据，
  *       并录入人工判定（EFI=1）与应设未设标记（幻影支座，作用于单元1第1跨）；</li>
- *   <li>第二批 sync/upload；</li>
- *   <li>后端内部触发 calculate（App 不调用），断言桥跨/单元/全桥四级结果与重算幂等。</li>
+ *   <li>第二批 sync/upload，断言构件/锚定/病害/详情/照片({@code oss://} 路由)/人工判定落库。</li>
  * </ol>
  *
- * <p>期望（手算）：单元1第1跨 = 100 − 3×100×0.40/5(slab，ω′重分配100)
- * − 3×25×0.40/5(幻影支座) = 70.0/3类；单元1第2跨空跨 100/1类 →
- * 式3.4.3 跨间插值 BCI=72.5/3类；单元2两空跨 100/1类；
- * 3.4.4 最差单元 → 全桥 WORST_UNIT 3类/72.5。</p>
+ * <p>注：5230 评定计算引擎与四张结果表已从当前分支清理，本测试不再触发 calculate。</p>
  *
  * @Tag("E2E") 手工执行，需 docker MySQL 3307(bi_test，含第八·十/十一/十二部分 DDL)
- * + MinIO 9000、znjc_test_1/123456 账号。@Transactional 回滚 MySQL，
- * MinIO 原图/缩略图对象真实保留（与既有附件 E2E 一致）。
+ * + znjc_test_1/123456 账号 + 真实阿里云 OSS 公共读桶（注入 OSS_ACCESS_KEY_ID /
+ * OSS_ACCESS_KEY_SECRET / OSS_V2_ATTACHMENT_BUCKET，缺失任一项时本用例整体跳过，不假绿）。
+ * @Transactional 回滚 MySQL，OSS 照片对象真实保留（与既有附件 E2E 一致）。
  */
 @SpringBootTest(classes = RuoYiApplication.class)
 @AutoConfigureMockMvc
@@ -123,12 +126,32 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 public class AppOfflineWorkflowE2ETest {
 
+    /** OSS 直传是唯一在役附件通道：把部署环境变量桥接为 Spring 属性，密钥不进仓库。 */
+    @DynamicPropertySource
+    static void ossProperties(DynamicPropertyRegistry registry) {
+        registry.add("oss.v2-attachment.enabled", () -> "true");
+        registry.add("oss.v2-attachment.access-key-id", () -> env("OSS_ACCESS_KEY_ID"));
+        registry.add("oss.v2-attachment.access-key-secret", () -> env("OSS_ACCESS_KEY_SECRET"));
+        registry.add("oss.v2-attachment.bucket-name", () -> env("OSS_V2_ATTACHMENT_BUCKET"));
+        // 本机/CI 跑测试须走公网 endpoint；同地域 ECS 内可设 OSS_V2_USE_INTERNAL=true
+        registry.add("oss.v2-attachment.use-internal-endpoint", () -> envOrDefault("OSS_V2_USE_INTERNAL", "false"));
+        registry.add("spring.quartz.auto-startup", () -> "false");
+    }
+
+    private static String env(String key) {
+        String v = System.getenv(key);
+        return v == null ? "" : v;
+    }
+
+    private static String envOrDefault(String key, String fallback) {
+        String v = env(key);
+        return v.isEmpty() ? fallback : v;
+    }
+
     @Autowired
     private MockMvc mockMvc;
     @Autowired
     private ObjectMapper objectMapper;
-    @Autowired
-    private ApiControllerV2 apiControllerV2;
 
     /** Spy：generateUserSqliteSync 打桩（离线包重打非本测试关注点），其余（含建表 DDL）走真实方法。 */
     @SpyBean
@@ -159,9 +182,7 @@ public class AppOfflineWorkflowE2ETest {
     @Autowired
     private AssessAbsentMarkMapper absentMarkMapper;
     @Autowired
-    private MinioClient minioClient;
-    @Autowired
-    private MinioConfig minioConfig;
+    private IFileMapService fileMapService;
 
     private Path appDb;
 
@@ -175,7 +196,7 @@ public class AppOfflineWorkflowE2ETest {
 
         appDb = Files.createTempFile("app-offline-", ".db");
         try (Connection conn = open(appDb)) {
-            // 直接复用生产 DDL（13 张用户包表），保证测试库结构与 App 端 user.db 一致
+            // 直接复用生产 DDL（14 张用户包表），保证测试库结构与 App 端 user.db 一致
             ReflectionTestUtils.invokeMethod(sqliteService, "createAllTables", conn);
         }
     }
@@ -186,7 +207,7 @@ public class AppOfflineWorkflowE2ETest {
     }
 
     @Test
-    @DisplayName("E2E-APP-001: 离线包已有ROOT/UNIT，现场增补Span/Part→构件页录入→拍照→同步→后端5230评定")
+    @DisplayName("E2E-APP-001: 离线包已有ROOT/UNIT，现场增补Span/Part→构件页录入→OSS直传拍照→两批同步→人工判定落库")
     void testFieldAddSpansParts_captureDisease_sync_thenBackendAssessment() throws Exception {
         String p = "app001-" + UUID.randomUUID().toString().substring(0, 8) + "-";
         String bUuid = p + "building";
@@ -282,7 +303,6 @@ public class AppOfflineWorkflowE2ETest {
         assertEquals(rootNode.getId(), untouched.getRootObjectId());
         assertEquals(rootNode.getId(), untouched.getNewRootObjectId());
 
-        // ---------- 阶段4：构件 Element 页录入 + 拍照（真实预上传 MinIO） ----------
         String elemUuid = p + "element";
         String anchorUuid = p + "anchor";
         String disUuid = p + "disease";
@@ -290,13 +310,18 @@ public class AppOfflineWorkflowE2ETest {
         String attUuid = p + "photo";
         String uploadUuid = UUID.randomUUID().toString().replace("-", "");
 
-        MockMultipartFile photo = jpeg("crack-" + p + ".jpg");
-        AjaxResult uploaded = apiControllerV2.uploadSyncAttachment(photo, uploadUuid);
-        assertEquals(0, uploaded.get(AjaxResult.CODE_TAG),
-                () -> "病害照片预上传失败: " + uploaded.get(AjaxResult.MSG_TAG));
-        UploadItemResultVo photoItem = (UploadItemResultVo) uploaded.get(AjaxResult.DATA_TAG);
-        assertNotNull(photoItem.getMinioId());
-        assertNotNull(photoItem.getThumbMinioId(), "服务端应生成缩略图");
+        // ---------- 阶段4：构件 Element 页录入 + 拍照（OSS 直传唯一通道：presign → 真实 PUT → confirm） ----------
+        assumeOssReady();
+        byte[] photo = jpegBytes("crack-" + p + ".jpg");
+        JsonNode signed = presign(uploadUuid, "crack-" + p + ".jpg", photo.length);
+        assertEquals("v2-attachment/" + uploadUuid + ".jpg",
+                signed.path("objectKey").asText(), "objectKey 应落在 v2-attachment/ 前缀下且与 uploadUuid 绑定");
+        assertEquals(200, putToOss(signed.path("uploadUrl").asText(), photo), "预签名 URL 直传应返回 200");
+        JsonNode photoItem = confirm(uploadUuid, signed.path("objectKey").asText(), "crack-" + p + ".jpg");
+        assertTrue(photoItem.hasNonNull("minioId"), "confirm 应返回登记的 fileMap id: " + photoItem);
+        Long photoMinioId = photoItem.path("minioId").asLong();
+        assertTrue(photoItem.path("thumbMinioId").isNull() || photoItem.path("thumbMinioId").isMissingNode(),
+                "OSS 直传不生成服务端缩略图");
 
         try (Connection c = open(appDb)) {
             insert(c, "bi_element", mapOf(
@@ -320,8 +345,7 @@ public class AppOfflineWorkflowE2ETest {
                     "is_offline_data", 1, "offline_deleted", 0));
             insert(c, "bi_attachment", mapOf(
                     "offline_uuid", attUuid, "name", "crack-" + p + ".jpg", "type", 1,
-                    "minio_id", photoItem.getMinioId(),
-                    "thumb_minio_id", photoItem.getThumbMinioId(),
+                    "minio_id", photoMinioId,
                     "offline_subject_uuid", disUuid,
                     "is_offline_data", 1, "offline_deleted", 0));
             // 构件级人工判定：EFI=1（缺损发展变化状况显著）
@@ -379,12 +403,18 @@ public class AppOfflineWorkflowE2ETest {
         Attachment savedPhoto = attachmentMapper.selectByOfflineUuid(attUuid);
         assertNotNull(savedPhoto);
         assertEquals(savedDisease.getId(), savedPhoto.getSubjectId());
-        assertEquals(photoItem.getMinioId(), savedPhoto.getMinioId());
-        assertEquals(photoItem.getThumbMinioId(), savedPhoto.getThumbMinioId());
+        assertEquals(photoMinioId, savedPhoto.getMinioId());
+        assertNull(savedPhoto.getThumbMinioId(), "OSS 直传附件无服务端缩略图");
         assertEquals(1, diseaseMapper.selectByOfflineUuid(disUuid).getAttachmentCount(),
                 "病害照片落库后 attachment_count 应重算为 1");
-        assertMinioObjectExists(photoItem.getMinioId());
-        assertMinioObjectExists(photoItem.getThumbMinioId());
+
+        // oss:// 双存储路由：登记行必须带 oss:// 前缀，且能经 FileMapServiceImpl 读回原始照片字节
+        FileMap photoFm = fileMapMapper.selectFileMapById(photoMinioId);
+        assertNotNull(photoFm, "bi_file_map 行应存在: " + photoMinioId);
+        assertTrue(photoFm.getNewName().startsWith(OssV2AttachmentService.OSS_NEW_NAME_PREFIX),
+                "OSS 直传登记必须带 oss:// 前缀: " + photoFm.getNewName());
+        assertArrayEquals(photo, fileMapService.handleFileDownload(photoMinioId),
+                "oss:// 记录应能读回原始照片字节");
 
         // 注：5230 评定计算引擎与四张结果表已从当前分支清理，本测试仅覆盖 App 两批离线同步 + 附件预上传 + 人工判定落库。
     }
@@ -482,9 +512,10 @@ public class AppOfflineWorkflowE2ETest {
     }
 
     private String token() throws Exception {
+        // 登录账号可用环境变量覆盖（远程 bi 库用 APP_E2E_USER=qx；docker bi_test 用默认 znjc_test_1）
         MvcResult login = mockMvc.perform(post("/jwt/login")
-                        .param("username", "znjc_test_1")
-                        .param("password", "123456"))
+                        .param("username", envOrDefault("APP_E2E_USER", "znjc_test_1"))
+                        .param("password", envOrDefault("APP_E2E_PASS", "123456")))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode json = objectMapper.readTree(
@@ -507,19 +538,89 @@ public class AppOfflineWorkflowE2ETest {
         return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
-    private void assertMinioObjectExists(Long fileMapId) throws Exception {
-        FileMap fm = fileMapMapper.selectFileMapById(fileMapId);
-        assertNotNull(fm, "bi_file_map 行应存在: " + fileMapId);
-        String key = fm.getNewName().substring(0, 2) + "/" + fm.getNewName();
-        minioClient.statObject(StatObjectArgs.builder()
-                .bucket(minioConfig.getBucketName()).object(key).build());
+    // ---------- OSS 直传辅助（与 OssV2AttachmentE2ETest 同一套语义） ----------
+
+    /** 缺 OSS 凭证/桶配置时整体跳过：照片段已无 MinIO 降级路径，不做假绿。 */
+    private void assumeOssReady() {
+        Assumptions.assumeTrue(!env("OSS_ACCESS_KEY_ID").isEmpty(),
+                "未注入 OSS_ACCESS_KEY_ID，跳过 App 离线全链路 E2E");
+        Assumptions.assumeTrue(!env("OSS_ACCESS_KEY_SECRET").isEmpty(),
+                "未注入 OSS_ACCESS_KEY_SECRET，跳过 App 离线全链路 E2E");
+        Assumptions.assumeTrue(!env("OSS_V2_ATTACHMENT_BUCKET").isEmpty(),
+                "未注入 OSS_V2_ATTACHMENT_BUCKET（须为公共读桶），跳过 App 离线全链路 E2E");
     }
 
-    private MockMultipartFile jpeg(String name) throws Exception {
+    /** 走 MockMvc + JWT 调真实控制器 /api/v2/sync/attachment/oss/presign，返回 data[0]。 */
+    private JsonNode presign(String uploadUuid, String fileName, int fileSize) throws Exception {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("uploadUuid", uploadUuid);
+        item.put("fileName", fileName);
+        item.put("contentType", "image/jpeg");
+        item.put("fileSize", fileSize);
+        Map<String, Object> body = Collections.singletonMap("items", Collections.singletonList(item));
+        MvcResult result = mockMvc.perform(post("/api/v2/sync/attachment/oss/presign")
+                        .header("Authorization", token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode json = objectMapper.readTree(
+                result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertEquals(0, json.path("code").asInt(-1), "presign 请求失败: " + json);
+        return json.path("data").get(0);
+    }
+
+    /** 走 MockMvc + JWT 调真实控制器 /api/v2/sync/attachment/oss/confirm，返回 data.items[0]。 */
+    private JsonNode confirm(String uploadUuid, String objectKey, String fileName) throws Exception {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("uploadUuid", uploadUuid);
+        item.put("objectKey", objectKey);
+        item.put("fileName", fileName);
+        item.put("contentType", "image/jpeg");
+        Map<String, Object> body = Collections.singletonMap("items", Collections.singletonList(item));
+        MvcResult result = mockMvc.perform(post("/api/v2/sync/attachment/oss/confirm")
+                        .header("Authorization", token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode json = objectMapper.readTree(
+                result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertEquals(0, json.path("code").asInt(-1), "confirm 请求失败: " + json);
+        return json.path("data").path("items").get(0);
+    }
+
+    /** 真实直传阿里云 OSS：Content-Type 必须与 presign 申请一致，否则签名 403。 */
+    private int putToOss(String uploadUrl, byte[] payload) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(uploadUrl).openConnection();
+        conn.setRequestMethod("PUT");
+        conn.setDoOutput(true);
+        conn.setFixedLengthStreamingMode(payload.length);
+        conn.setRequestProperty("Content-Type", "image/jpeg");
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(payload);
+        }
+        int code = conn.getResponseCode();
+        try (InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
+            if (in != null) {
+                byte[] buf = new byte[1024];
+                while (in.read(buf) > 0) {
+                    // 丢弃响应体
+                }
+            }
+        } catch (Exception ignored) {
+            // 响应体读取失败不影响状态码断言
+        }
+        conn.disconnect();
+        return code;
+    }
+
+    /** 生成一张真实可解码的 JPEG 字节（OSS 不校验内容，但保持与 App 拍照产物同构）。 */
+    private byte[] jpegBytes(String name) throws Exception {
         BufferedImage img = new BufferedImage(1280, 960, BufferedImage.TYPE_INT_RGB);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(img, "jpg", out);
-        return new MockMultipartFile("file", name, "image/jpeg", out.toByteArray());
+        return out.toByteArray();
     }
 
     private Connection open(Path db) throws SQLException {

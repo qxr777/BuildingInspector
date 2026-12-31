@@ -47,9 +47,8 @@ import static org.mockito.Mockito.when;
 /**
  * V2 阿里云 OSS 直传 E2E（OSS-001~007）：presign → 真实 PUT 阿里云 → confirm → bi_file_map/registry 落库。
  *
- * <p>与 {@code BatchAttachmentUploadE2ETest}（存量 MinIO 通道）互补，本类验证 v2.4 唯一在役的
- * 附件上传路径：预签名签名可用性、Content-Type 签名约束、对象归属校验、幂等重放、
- * {@code oss://} 前缀写入与读流路由。</p>
+ * <p>本类验证 v2.4/v2.5 唯一在役的附件上传路径（阿里云 OSS 直传）：预签名签名可用性、Content-Type
+ * 签名约束、对象归属校验、幂等重放、{@code oss://} 前缀写入与读流路由。</p>
  *
  * <p><b>运行前置</b>：需 docker MySQL 3307(bi_test) + 真实阿里云 OSS 公共读桶，并注入
  * {@code OSS_ACCESS_KEY_ID} / {@code OSS_ACCESS_KEY_SECRET} / {@code OSS_V2_ATTACHMENT_BUCKET}；
