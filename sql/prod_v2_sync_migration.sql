@@ -1,12 +1,12 @@
 -- ================================================================================
 -- 生产环境 V2 离线同步精简迁移脚本（幂等，MySQL 8.0）
 -- 脚本名：sql/prod_v2_sync_migration.sql
--- 来源基线：sql/test_env_all_in_one.sql（对比生产 sql/bi_schema.sql 与当前 bi-api/bi-biz 代码）
+-- 唯一权威 DDL 迁移脚本（对比生产 sql/bi_schema.sql 与当前 bi-api/bi-biz 代码）
 --
 -- 包含内容（仅当前代码实际读写的部分）：
 --   [1] 新增表 17 张（同步基础 4 + 新规范结构/构件 5 + 字典关联 5 + 人工判定 3）
 --   [2] 存量表加字段 11 张（共 52 列；除 bi_disease_type.scale_type 外均 NULL、无 DEFAULT、无 AFTER，走 INSTANT）
---   [3] 存量表索引变更 4 处
+--   [3] 存量表索引变更 4 处 + offline_uuid 查询索引 7 处（普通非唯一索引）
 --
 -- 已剥离（当前代码零引用 / 测试环境历史收敛逻辑）：
 --   - 零引用新表 5 张：bi_span_evaluation（及覆盖留痕 5 列/unit_id/uk_task_span）、
@@ -168,7 +168,8 @@ CREATE TABLE IF NOT EXISTS `bi_span_element_part` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_element_span_part` (`element_id`, `span_id`, `part_id`),
   KEY `idx_span` (`span_id`),
-  KEY `idx_element` (`element_id`)
+  KEY `idx_element` (`element_id`),
+  KEY `idx_span_element_part_offline_uuid` (`offline_uuid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='构件-桥跨-部件映射(共用构件跨级部件锚定,服务BSCI评定)';
 
 CREATE TABLE IF NOT EXISTS `bi_element` (
@@ -191,7 +192,8 @@ CREATE TABLE IF NOT EXISTS `bi_element` (
   PRIMARY KEY (`id`),
   KEY `idx_bi_object_id` (`bi_object_id`),
   KEY `idx_material_durability_id` (`material_durability_id`),
-  KEY `idx_name` (`name`)
+  KEY `idx_name` (`name`),
+  KEY `idx_element_offline_uuid` (`offline_uuid`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='构件表(JTG/T 5230 桥梁构件element;与旧bi_component并存,旧表冻结)';
 
 CREATE TABLE IF NOT EXISTS `bi_leaf_object` (
@@ -480,7 +482,7 @@ CALL P_AddColumnIfNotExists(@db, 'bi_disease_scale', 'unit',
     'VARCHAR(16) NULL COMMENT ''度量单位(如mm)''');
 
 -- ================================================================================
--- 第四部分：存量表索引变更（4 处）
+-- 第四部分：存量表索引变更（4 处 + 7 处 offline_uuid 普通索引）
 -- ================================================================================
 
 -- 4.1 bi_building：new_root_object_id 普通索引
@@ -505,6 +507,23 @@ CALL P_AddKeyIfNotExists(@db, 'bi_disease_type', 'uk_disease_type_code_ver',
 -- 4.4 bi_template_object：新增 (node_code, std_version) 联合唯一索引
 CALL P_AddKeyIfNotExists(@db, 'bi_template_object', 'uk_template_nodecode_ver',
     '`node_code`, `std_version`', 'UNIQUE');
+
+-- 4.5 V2 离线同步 offline_uuid 普通查询索引（解决按 offline_uuid 查重/反查全表扫描；
+--     采用非唯一 KEY，确保对存量 NULL 或历史重复行 100% 安全，大表建议低峰期执行）
+CALL P_AddKeyIfNotExists(@db, 'bi_object', 'idx_object_offline_uuid',
+    '`offline_uuid`', '');
+CALL P_AddKeyIfNotExists(@db, 'bi_disease', 'idx_disease_offline_uuid',
+    '`offline_uuid`', '');
+CALL P_AddKeyIfNotExists(@db, 'bi_disease_detail', 'idx_disease_detail_offline_uuid',
+    '`offline_uuid`', '');
+CALL P_AddKeyIfNotExists(@db, 'bi_building', 'idx_building_offline_uuid',
+    '`offline_uuid`', '');
+CALL P_AddKeyIfNotExists(@db, 'bi_component', 'idx_component_offline_uuid',
+    '`offline_uuid`', '');
+CALL P_AddKeyIfNotExists(@db, 'bi_element', 'idx_element_offline_uuid',
+    '`offline_uuid`', '');
+CALL P_AddKeyIfNotExists(@db, 'bi_span_element_part', 'idx_span_element_part_offline_uuid',
+    '`offline_uuid`', '');
 
 -- ================================================================================
 -- 第五部分：清理临时存储过程
@@ -533,14 +552,20 @@ DROP PROCEDURE IF EXISTS `P_AddKeyIfNotExists`;
 --      'bi_assess_manual_input','bi_assess_absent_mark','bi_assess_single_control_mark'
 --    );
 --
--- 3) 执行后校验：存量表 4 处索引应已生效：
+-- 3) 执行后校验：存量表 4 处索引及 7 处 offline_uuid 普通索引应已生效：
 -- SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols
 --   FROM INFORMATION_SCHEMA.STATISTICS
 --  WHERE TABLE_SCHEMA = DATABASE()
---    AND ((TABLE_NAME = 'bi_building' AND INDEX_NAME = 'idx_new_root_object_id')
+--    AND ((TABLE_NAME = 'bi_building' AND INDEX_NAME IN ('idx_new_root_object_id', 'idx_building_offline_uuid'))
 --      OR (TABLE_NAME = 'bi_attachment' AND INDEX_NAME = 'uk_attachment_offline_uuid')
 --      OR (TABLE_NAME = 'bi_disease_type' AND INDEX_NAME IN ('bi_disease_type_code_uindex', 'uk_disease_type_code_ver'))
---      OR (TABLE_NAME = 'bi_template_object' AND INDEX_NAME = 'uk_template_nodecode_ver'))
+--      OR (TABLE_NAME = 'bi_template_object' AND INDEX_NAME = 'uk_template_nodecode_ver')
+--      OR (TABLE_NAME = 'bi_object' AND INDEX_NAME = 'idx_object_offline_uuid')
+--      OR (TABLE_NAME = 'bi_disease' AND INDEX_NAME = 'idx_disease_offline_uuid')
+--      OR (TABLE_NAME = 'bi_disease_detail' AND INDEX_NAME = 'idx_disease_detail_offline_uuid')
+--      OR (TABLE_NAME = 'bi_component' AND INDEX_NAME = 'idx_component_offline_uuid')
+--      OR (TABLE_NAME = 'bi_element' AND INDEX_NAME = 'idx_element_offline_uuid')
+--      OR (TABLE_NAME = 'bi_span_element_part' AND INDEX_NAME = 'idx_span_element_part_offline_uuid'))
 --  GROUP BY TABLE_NAME, INDEX_NAME, NON_UNIQUE;
 --
 -- 4) 若需启用 5230 新规范字典与模板种子，请另行执行剔除演示数据（第 11–12 节）后的

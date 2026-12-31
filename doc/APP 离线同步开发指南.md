@@ -821,7 +821,7 @@ export async function downloadAndReplaceDatabase(url, dbName = 'BridgeInspector.
 
 ## 10. DDL 治理与上线预检
 
-- **唯一允许手改的 DDL 文件**：`sql/test_env_all_in_one.sql`（幂等演进）；`sql/bi_schema.sql` 为生产快照，**禁止手工修改**。生产库变更必须由人工执行。
+- **唯一允许手改的 DDL 文件**：`sql/prod_v2_sync_migration.sql`（幂等演进）；`sql/bi_schema.sql` 为生产快照，**禁止手工修改**。生产库变更必须由人工执行。
 - 关键演进段：
   - **第八·九部分**：`bi_attachment.offline_uuid` 去重并加唯一键 `uk_attachment_offline_uuid`；
   - **第八·十部分**：幂等预上传登记表 `bi_file_upload_registry`（`uk_file_upload_registry_upload_uuid`）；
