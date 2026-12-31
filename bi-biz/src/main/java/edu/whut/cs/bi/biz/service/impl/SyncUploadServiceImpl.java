@@ -30,6 +30,8 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
     @Autowired
     private BuildingMapper buildingMapper;
     @Autowired
+    private TaskMapper taskMapper;
+    @Autowired
     private BiObjectMapper biObjectMapper;
     @Autowired
     private ComponentMapper componentMapper;
@@ -378,6 +380,7 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
     private void processDiseases(Object data, String syncUuid, Map<String, Long> uuidMap, SyncResultVo result,
             String loginName) {
         List<Disease> list = parseList(data, Disease.class);
+        Map<Long, Task> taskCache = new HashMap<>();
         for (Disease item : list) {
             try {
                 Disease existing = diseaseMapper.selectByOfflineUuid(item.getOfflineUuid());
@@ -397,6 +400,17 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
                         continue;
                     }
                     item.setBuildingId(buildingId);
+                }
+                if ((item.getBuildingId() == null || item.getProjectId() == null) && item.getTaskId() != null) {
+                    Task task = taskCache.computeIfAbsent(item.getTaskId(), taskMapper::selectTaskById);
+                    if (task != null) {
+                        if (item.getBuildingId() == null && task.getBuildingId() != null) {
+                            item.setBuildingId(task.getBuildingId());
+                        }
+                        if (item.getProjectId() == null && task.getProjectId() != null) {
+                            item.setProjectId(task.getProjectId());
+                        }
+                    }
                 }
                 if (item.getObjectUuid() != null && !item.getObjectUuid().isEmpty()) {
                     Long objectId = resolveBiObjectId(item.getObjectUuid(), uuidMap);

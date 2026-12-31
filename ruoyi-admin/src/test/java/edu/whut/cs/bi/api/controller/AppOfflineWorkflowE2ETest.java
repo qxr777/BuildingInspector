@@ -118,7 +118,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       拍照走 OSS 直传唯一通道（presign → 真实 PUT 阿里云 → confirm 登记 {@code oss://} 记录）后回填附件元数据，
  *       并录入人工判定（EFI=1）与应设未设标记（幻影支座，作用于单元1第1跨）；</li>
  *   <li>第二批 sync/upload，断言构件/锚定/病害（含 {@code biObjectId}、{@code objectUuid}、{@code elementUuid}、
- *       {@code leafObjectId}、{@code diseaseTypeId}）/详情/照片({@code oss://} 路由)/人工判定落库。</li>
+ *       {@code leafObjectId}、{@code diseaseTypeId}）/详情/照片({@code oss://} 路由)/人工判定落库；</li>
+ *   <li>第三批 sync/upload（离线更新与删除）：先下载第二批重建的 {@code user.db} 对齐端侧状态，
+ *       对 1 张存量照片重拍替换（同 {@code offline_uuid} + 新 {@code upload_uuid} 走 OSS 直传），
+ *       同时离线更新构件、病害#2、详情#2、附件#2、人工判定（5 项），并标记删除附件#1、病害#3（级联删详情/附件）、
+ *       应设未设标记与空 {@code SPAN} 节点（4 项）；校验 {@code syncSuccessCount==5}、服务端状态及重建后 {@code user.db}。</li>
  * </ol>
  *
  * <p>注：5230 评定计算引擎与四张结果表已从当前分支清理，本测试不再触发 calculate。</p>
@@ -226,7 +230,7 @@ public class AppOfflineWorkflowE2ETest {
     }
 
     @Test
-    @DisplayName("E2E-APP-001: 下载common.db并生成下载user.db→按模板补充bi_object树→构件页录入关联LEAF_OBJECT与PART→OSS直传→两批同步落库")
+    @DisplayName("E2E-APP-001: 下载common.db并生成下载user.db→按模板补充bi_object树→构件页录入关联LEAF_OBJECT与PART→OSS直传→三批同步(含离线更新与删除)落库")
     void testFieldAddSpansParts_captureDisease_sync_thenBackendAssessment() throws Exception {
         StepTimer timer = new StepTimer("E2E-APP-001");
         String p = "app001-" + UUID.randomUUID().toString().substring(0, 8) + "-";
@@ -677,12 +681,164 @@ public class AppOfflineWorkflowE2ETest {
             }
             timer.end("全部 5 个 oss:// 记录均读回原始字节一致");
 
+            // ---------- 阶段6：第三批同步·离线更新与删除 ----------
+            timer.begin("第三批·步骤1-9 模拟重拍替换 1 张照片（OSS 直传，同 offlineUuid 新 uploadUuid）");
+            String replacedUploadUuid = UUID.randomUUID().toString().replace("-", "");
+            String replacedPhotoName = "disease-1-photo-2-replaced-" + p + ".jpg";
+            byte[] replacedPhotoBytes = jpegBytes(99);
+            Map<String, Object> replacePresignItem = new LinkedHashMap<>();
+            replacePresignItem.put("uploadUuid", replacedUploadUuid);
+            replacePresignItem.put("fileName", replacedPhotoName);
+            replacePresignItem.put("contentType", "image/jpeg");
+            replacePresignItem.put("fileSize", replacedPhotoBytes.length);
+            JsonNode replaceSignedList = presignBatch(jwt, Collections.singletonList(replacePresignItem));
+            assertEquals(1, replaceSignedList.size(), "替换照片 presign 返回条数应为 1");
+            String replacedObjectKey = replaceSignedList.get(0).path("objectKey").asText();
+            String replacedUploadUrl = replaceSignedList.get(0).path("uploadUrl").asText();
+            assertEquals(200, putToOss(replacedUploadUrl, replacedPhotoBytes), "替换照片直传 OSS 应返回 200");
+            Map<String, Object> replaceConfirmItem = new LinkedHashMap<>();
+            replaceConfirmItem.put("uploadUuid", replacedUploadUuid);
+            replaceConfirmItem.put("objectKey", replacedObjectKey);
+            replaceConfirmItem.put("fileName", replacedPhotoName);
+            replaceConfirmItem.put("contentType", "image/jpeg");
+            JsonNode replaceConfirmList = confirmBatch(jwt, Collections.singletonList(replaceConfirmItem));
+            assertEquals(1, replaceConfirmList.size(), "替换照片 confirm 返回条数应为 1");
+            Long replacedMinioId = replaceConfirmList.get(0).path("minioId").asLong();
+            assertTrue(replacedMinioId > 0 && !replacedMinioId.equals(photoMinioIds.get(1)),
+                    "替换照片应分配新的 minioId");
+            timer.end("newMinioId=" + replacedMinioId + ", 大小=" + formatSize(replacedPhotoBytes.length));
+
+            timer.begin("第三批·步骤10 同步第二批 user.db 并标记离线更新与删除");
+            // 模拟 App 在第二批同步成功后已用服务端重建的 user.db 覆盖本地库（is_offline_data=0, attachment_count 已重算）
+            downloadToFile(res2.path("data").path("url").asText(), appDb);
+            String updatedElementName = "1号板(已修订)";
+            String updatedElementCode = "EL-APP-1R";
+            String updatedDiseaseDesc = "App现场修订#2：复测更新";
+            int updatedDiseaseLevel = 3;
+            int updatedDiseaseQty = 5;
+            BigDecimal updatedLength1 = new BigDecimal("2.6");
+            BigDecimal updatedWidth = new BigDecimal("0.45");
+            int updatedEfi = 2;
+            try (Connection c = open(appDb)) {
+                // 离线更新（5 项：构件、病害#2、详情#2、病害#1附件#2重拍替换、人工判定）
+                executeUpdate(c, "UPDATE bi_element SET name = ?, code = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?",
+                        updatedElementName, updatedElementCode, elemUuid);
+                executeUpdate(c, "UPDATE bi_disease SET description = ?, level = ?, quantity = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?",
+                        updatedDiseaseDesc, String.valueOf(updatedDiseaseLevel), String.valueOf(updatedDiseaseQty), diseaseUuids.get(1));
+                executeUpdate(c, "UPDATE bi_disease_detail SET length1 = ?, width = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?",
+                        updatedLength1.doubleValue(), updatedWidth.doubleValue(), detailUuids.get(1));
+                executeUpdate(c, "UPDATE bi_attachment SET name = ?, minio_id = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?",
+                        replacedPhotoName, replacedMinioId, attUuids.get(1));
+                executeUpdate(c, "UPDATE bi_assess_manual_input SET efi = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?",
+                        updatedEfi, p + "manual");
+
+                // 离线删除（4 项：病害#1照片#1、病害#3及级联子项、应设未设标记、空 SPAN u2s2）
+                markOfflineDeleted(c, "bi_attachment", attUuids.get(0));
+                markOfflineDeleted(c, "bi_disease", diseaseUuids.get(2));
+                markOfflineDeleted(c, "bi_assess_absent_mark", p + "absent");
+                markOfflineDeleted(c, "bi_object", u2s2);
+            }
+            Map<String, Object> payload3 = extractPayloadFromAppDb();
+            timer.end("更新=5(element/disease/detail/attachment/manual), 删除=4(object/disease/attachment/absent)");
+
+            timer.begin("第三批·步骤11 POST /api/v2/sync/upload（离线更新与删除 + 重建 user.db）");
+            JsonNode res3 = upload(jwt, payload3);
+            assertEquals(0, res3.path("code").asInt(-1), "第三批同步失败: " + res3);
+            assertEquals(0, res3.path("data").path("syncFailureCount").asInt(0),
+                    "第三批同步不应存在失败项: " + res3);
+            assertEquals(5, res3.path("data").path("syncSuccessCount").asInt(-1),
+                    "同批更新5项+删除4项时，syncSuccessCount 应仅统计非删除更新项(5): " + res3);
+            String res3DbUrl = res3.path("data").path("url").asText();
+            assertFalse(res3DbUrl.isEmpty(), "第三批同步应返回重建后的 user.db 下载地址: " + res3);
+            timer.end("code=" + res3.path("code").asInt()
+                    + ", successCount=" + res3.path("data").path("syncSuccessCount").asInt()
+                    + ", url=" + res3DbUrl
+                    + ", size=" + res3.path("data").path("size").asText());
+
+            timer.begin("第三批·步骤12 校验服务端更新/重拍替换/删除级联与重算");
+            // 删除校验
+            assertNull(attachmentMapper.selectByOfflineUuid(attUuids.get(0)), "附件#1 应已物理删除");
+            assertNull(diseaseMapper.selectByOfflineUuid(diseaseUuids.get(2)), "病害#3 应已物理删除");
+            assertNull(diseaseDetailMapper.selectByOfflineUuid(detailUuids.get(2)), "病害#3 详情应已级联物理删除");
+            assertNull(attachmentMapper.selectByOfflineUuid(attUuids.get(4)), "病害#3 照片应已级联物理删除");
+            assertNull(absentMarkMapper.selectByOfflineUuid(p + "absent"), "应设未设标记应已物理删除");
+            assertNull(biObjectMapper.selectByOfflineUuid(u2s2),
+                    "空 SPAN 节点 u2s2 逻辑删除(del_flag='1')后按有效节点查询应为空");
+            assertNotNull(biObjectMapper.selectByOfflineUuid(u2s1), "同级 SPAN 节点 u2s1 应保留");
+
+            // 更新校验
+            Element updatedElement = elementMapper.selectByOfflineUuid(elemUuid);
+            assertNotNull(updatedElement);
+            assertEquals(updatedElementName, updatedElement.getName(), "构件名称应已更新");
+            assertEquals(updatedElementCode, updatedElement.getCode(), "构件编码应已更新");
+
+            Disease updatedDisease2 = diseaseMapper.selectByOfflineUuid(diseaseUuids.get(1));
+            assertNotNull(updatedDisease2);
+            assertEquals(updatedDiseaseDesc, updatedDisease2.getDescription(), "病害#2 描述应已更新");
+            assertEquals(updatedDiseaseLevel, updatedDisease2.getLevel(), "病害#2 等级应已更新");
+            assertEquals(updatedDiseaseQty, updatedDisease2.getQuantity(), "病害#2 数量应已更新");
+            assertEquals(2, updatedDisease2.getAttachmentCount(), "未变动附件的病害#2 attachment_count 应保持 2");
+
+            DiseaseDetail updatedDetail2 = diseaseDetailMapper.selectByOfflineUuid(detailUuids.get(1));
+            assertNotNull(updatedDetail2);
+            assertEquals(0, updatedLength1.compareTo(updatedDetail2.getLength1()), "详情#2 length1 应已更新");
+            assertEquals(0, updatedWidth.compareTo(updatedDetail2.getWidth()), "详情#2 width 应已更新");
+
+            Attachment replacedAtt = attachmentMapper.selectByOfflineUuid(attUuids.get(1));
+            assertNotNull(replacedAtt, "病害#1 的第 2 张附件应保留");
+            assertEquals(replacedMinioId, replacedAtt.getMinioId(), "重拍替换后 minioId 应切为新值");
+            assertEquals(replacedPhotoName, replacedAtt.getName(), "重拍替换后文件名应已更新");
+            assertEquals(1, diseaseMapper.selectByOfflineUuid(diseaseUuids.get(0)).getAttachmentCount(),
+                    "病害#1 删#1+替换#2 后 attachment_count 应为 1（不翻倍）");
+            assertArrayEquals(replacedPhotoBytes, fileMapService.handleFileDownload(replacedMinioId),
+                    "替换后的 oss:// 照片应能读回新原图字节");
+
+            AssessManualInput updatedManual = manualInputMapper.selectByOfflineUuid(p + "manual");
+            assertNotNull(updatedManual);
+            assertEquals(updatedEfi, updatedManual.getEfi(), "人工判定 EFI 应已更新为 2");
+            timer.end("5项更新(含照片重拍替换不翻倍)与4项删除/级联/重算断言全部通过");
+
+            timer.begin("第三批·步骤13 下载重建 user.db 校验更新与删除同步结果");
+            downloadToFile(res3DbUrl, appDb);
+            try (Connection c = open(appDb)) {
+                // 删除项不在新库中
+                assertEquals(0, queryCount(c, "SELECT COUNT(*) FROM bi_attachment WHERE offline_uuid = ?", attUuids.get(0)),
+                        "重建 user.db 不应再包含已删附件#1");
+                assertEquals(0, queryCount(c, "SELECT COUNT(*) FROM bi_disease WHERE offline_uuid = ?", diseaseUuids.get(2)),
+                        "重建 user.db 不应再包含已删病害#3");
+                assertEquals(0, queryCount(c, "SELECT COUNT(*) FROM bi_disease_detail WHERE offline_uuid = ?", detailUuids.get(2)),
+                        "重建 user.db 不应再包含级联删除的详情#3");
+                assertEquals(0, queryCount(c, "SELECT COUNT(*) FROM bi_attachment WHERE offline_uuid = ?", attUuids.get(4)),
+                        "重建 user.db 不应再包含级联删除的附件#5");
+                assertEquals(0, queryCount(c, "SELECT COUNT(*) FROM bi_assess_absent_mark WHERE offline_uuid = ?", p + "absent"),
+                        "重建 user.db 不应再包含已删应设未设标记");
+                assertEquals(0, queryCount(c, "SELECT COUNT(*) FROM bi_object WHERE offline_uuid = ?", u2s2),
+                        "重建 user.db 不应再包含逻辑删除的空 SPAN 节点 u2s2");
+                // 更新项与计数回端一致，且 is_offline_data=0
+                assertEquals(1, queryCount(c, "SELECT COUNT(*) FROM bi_element WHERE offline_uuid = ? AND name = ? AND code = ? AND is_offline_data = 0",
+                        elemUuid, updatedElementName, updatedElementCode),
+                        "重建 user.db 中构件应已更新且 is_offline_data=0");
+                assertEquals(1, queryCount(c, "SELECT COUNT(*) FROM bi_disease WHERE offline_uuid = ? AND attachment_count = 1 AND is_offline_data = 0",
+                        diseaseUuids.get(0)),
+                        "重建 user.db 中病害#1 attachment_count 应为 1 且 is_offline_data=0");
+                assertEquals(1, queryCount(c, "SELECT COUNT(*) FROM bi_disease WHERE offline_uuid = ? AND description = ? AND attachment_count = 2 AND is_offline_data = 0",
+                        diseaseUuids.get(1), updatedDiseaseDesc),
+                        "重建 user.db 中病害#2 应已更新、attachment_count=2 且 is_offline_data=0");
+                assertEquals(1, queryCount(c, "SELECT COUNT(*) FROM bi_attachment WHERE offline_uuid = ? AND minio_id = ? AND name = ? AND is_offline_data = 0",
+                        attUuids.get(1), replacedMinioId, replacedPhotoName),
+                        "重建 user.db 中附件#2 应已切换为替换后的 minio_id/name 且 is_offline_data=0");
+                assertEquals(1, queryCount(c, "SELECT COUNT(*) FROM bi_assess_manual_input WHERE offline_uuid = ? AND efi = ? AND is_offline_data = 0",
+                        p + "manual", updatedEfi),
+                        "重建 user.db 中人工判定 EFI 应已更新为 2 且 is_offline_data=0");
+            }
+            timer.end("重建 user.db 已验证全部更新/删除同步且 is_offline_data=0");
+
             log.info("[E2E][步骤13说明] 开发指南步骤13（下载校验 → 关DB → 备份旧库三件套 → 原子替换 → integrity_check → 失败回滚）由客户端 App 执行，本测试已校验服务端返回 url。");
         } finally {
             timer.printSummary();
         }
 
-        // 注：5230 评定计算引擎与四张结果表已从当前分支清理，本测试仅覆盖 App 两批离线同步 + 附件预上传 + 人工判定落库。
+        // 注：5230 评定计算引擎与四张结果表已从当前分支清理，本测试仅覆盖 App 三批离线同步（含离线更新与删除）+ 附件预上传 + 人工判定落库。
     }
 
     /** 记录 E2E 各步骤耗时并输出汇总表，便于定位超过 2 分钟用例的性能瓶颈。 */
@@ -1145,6 +1301,23 @@ public class AppOfflineWorkflowE2ETest {
             int i = 1;
             for (Object v : effective.values()) ps.setObject(i++, v);
             ps.executeUpdate();
+        }
+    }
+
+    private void executeUpdate(Connection c, String sql, Object... args) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            for (int i = 0; i < args.length; i++) {
+                ps.setObject(i + 1, args[i]);
+            }
+            assertEquals(1, ps.executeUpdate(), "本地 SQLite 更新应恰好命中 1 行: " + sql);
+        }
+    }
+
+    private void markOfflineDeleted(Connection c, String table, String offlineUuid) throws SQLException {
+        String sql = "UPDATE " + table + " SET offline_deleted = 1, is_offline_data = 1 WHERE offline_uuid = ?";
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, offlineUuid);
+            assertEquals(1, ps.executeUpdate(), "本地 SQLite 标记离线删除应恰好命中 1 行: " + table + "/" + offlineUuid);
         }
     }
 

@@ -134,7 +134,7 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 
 ### 2.2 现场离线作业端到端工作流与涉及库表
 
-为便于 App 开发者对齐完整业务链路，以下流程与集成测试 `AppOfflineWorkflowE2ETest` 保持一致，覆盖从下载双库、展开桥型模板树、录入构件与病害到两批同步的全过程：
+为便于 App 开发者对齐完整业务链路，以下流程与集成测试 `AppOfflineWorkflowE2ETest` 保持一致，覆盖从下载双库、展开桥型模板树、录入构件与病害到三批同步（含离线更新、照片重拍替换与离线删除）的全过程：
 
 | 阶段 | App 端动作 | 涉及库表（`common.db` / `user.db`） | 关键关联字段与说明 |
 |---|---|---|---|
@@ -142,7 +142,8 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 | **2. 指定桥型模板并展开结构树** | 现场将 `UNIT` 指定为 21 个桥型模板之一（如 `B01.root`），在 `UNIT` 下新增 `SPAN`，并按模板递归实例化 `LAYER`/`PART` 子树写入本地库 | `common.db`：`bi_template_object`（只读）<br>`user.db`：`bi_object`（写入 `is_offline_data=1`） | 保留 `template_object_id`、`props_json`、`gamma`、`omega`；`parent_uuid` 指向云端 `UNIT` 或上级 `SPAN`/`LAYER`（**注意**：`bi_object.is_main_component` 当前未写入服务端 `insertBiObject`/`updateBiObject` SQL） |
 | **3. 第一批同步** | 抽取 `is_offline_data=1` 的 `bi_object` 增量行，调 `POST /api/v2/sync/upload`（`buildings` 传 `[]`） | 服务端落库：`bi_object`、`bi_id_mapping`、`bi_sync_log` | 服务端最多 5 轮乱序收敛父链（允许 `PART → LAYER → SPAN` 乱序上报）并重建 `user.db` |
 | **4. 构件页录入与病害关联** | 在目标 `PART` 节点下创建构件与锚定，并在构件 `Element` 页录入病害；病害类型从 `common.db` 中该 `PART` 绑定的 `LEAF_OBJECT` 允许集合中选取 | `common.db`：`bi_template_object_leaf_object` → `bi_leaf_object` → `bi_lo_disease_type` → `bi_disease_type`<br>`user.db`：`bi_element`、`bi_span_element_part`、`bi_disease`、`bi_disease_detail`、`bi_assess_manual_input`、`bi_assess_absent_mark` | `bi_element.object_uuid` 与 `bi_disease.object_uuid` 均指向 `PART` 类型 `bi_object.offline_uuid`；`bi_disease.element_uuid` 指向构件；`bi_disease.leaf_object_id` 与 `disease_type_id` 直接透传 `common.db` 字典 ID |
-| **5. OSS 直传附件与第二批同步** | 先按 `POST /api/v2/sync/attachment/query`（≤500/片）回查已传清单；未传项走 `presign → PUT OSS → confirm` 取得 `minioId` 并可再次 `query` 校验 `uploaded=true` 后回填 `bi_attachment`，再提交第二批 `POST /api/v2/sync/upload` | `user.db`：`bi_attachment`（及上述业务表）<br>服务端落库：`bi_file_map`（`oss://` 前缀）、`bi_file_upload_registry`、`bi_attachment`、`bi_disease`（自动重算 `attachment_count`） | `bi_attachment.offline_subject_uuid` 指向 `bi_disease.offline_uuid`；OSS 直传不生成 `thumbMinioId` |
+| **5. OSS 直传附件与第二批同步** | 先按 `POST /api/v2/sync/attachment/query`（≤500/片）回查已传清单；未传项走 `presign → PUT OSS → confirm` 取得 `minioId` 并可再次 `query` 校验 `uploaded=true` 后回填 `bi_attachment`，再提交第二批 `POST /api/v2/sync/upload` | `user.db`：`bi_attachment`（及上述业务表）<br>服务端落库：`bi_file_map`（`oss://` 前缀）、`bi_file_upload_registry`、`bi_attachment`、`bi_disease`（自动重算 `attachment_count`） | `bi_attachment.offline_subject_uuid` 指向 `bi_disease.offline_uuid`；OSS 直传不生成 `thumbMinioId`；若未传 `buildingUuid`，服务端按 `taskId` 自动反查 `bi_task` 兜底回填 `buildingId`/`projectId` |
+| **6. 第三批同步（离线更新与删除）** | 先下载第二批重建后的 `user.db` 刷新本地状态；待改行置 `is_offline_data=1, offline_deleted=0`（重拍照片需复用原 `offline_uuid`、生成新 `upload_uuid` 经 OSS 直传拿新 `minioId`）；待删行置 `offline_deleted=1, is_offline_data=1`（勿物理删本地行）；合并提交 `POST /api/v2/sync/upload` 后下载重建的 `user.db` | 服务端：更新构件/病害/详情/附件/人工判定；`bi_attachment`/`bi_disease`/`bi_assess_absent_mark` 物理删、`bi_object` 逻辑删（`del_flag='1'`）；重建 `user.db` 下发更新后数据并移除已删记录 | 混合批次 `syncSuccessCount` 仅统计非删除更新行（如 5 改 + 4 删返回 `5`）；重拍替换后 `attachment_count` 不翻倍；所有保留行 `is_offline_data=0`（详见 §7.3） |
 
 **`common.db` 查询某 `PART` 模板节点允许关联的 `LEAF_OBJECT` 与病害类型示例：**
 
@@ -157,34 +158,39 @@ WHERE tolo.template_object_id = ?   -- 例：B01.part.slab 对应的 bi_template
 ORDER BY lo.id, dt.id;
 ```
 
-**端到端实测耗时参考（`AppOfflineWorkflowE2ETest`，3 条病害 / 5 张测试 JPEG 共 1.53 MB）：**
+**端到端实测耗时参考（`AppOfflineWorkflowE2ETest`，3 条病害 / 5 张测试 JPEG 共 1.53 MB / 第三批含 5 项离线更新、1 张重拍替换与 4 项离线删除）：**
 
 ```text
-========== [E2E-APP-001] 各步骤耗时汇总（总计 17913 ms） ==========
-   1. 前置·阶段0 云端建桥/建项目/关联用户/下发任务                                       534 ms (  3.0%) | projectId=359, buildingId=21928, taskId=20962
-   2. 前置·阶段1 下载 common.db                                             232 ms (  1.3%) | 大小=284.0 KB, url=http://59.110.81.142:9000/public/f3/f3a8334d45974a618d805c0eeef2d477.db
-   3. 前置·阶段1 解析 common.db 桥型模板与 LEAF_OBJECT 允许病害                     1261 ms (  7.0%) | 模板节点=15, 选用病害=SLB-I-01,SLB-I-02,SLB-I-03
-   4. 前置·阶段1 JWT 登录 (POST /jwt/login)                                 142 ms (  0.8%) | user=znjc_demo, userId=227
-   5. 前置·阶段1 查询 user.db 地址 (GET /api/v2/user/{id}/sqlite)             127 ms (  0.7%) | 命中已有 user.db，跳过重新生成 | url=http://59.110.81.142:9000/public/92/922dd95715b94793be5566f053f5cd8a.db
-   6. 前置·阶段1 下载 user.db 并校验                                           193 ms (  1.1%) | 大小=396.0 KB（复用已有包）
-   7. 前置·阶段2 本地 SQLite 逆序写入 SPAN + B01 模板树                              6 ms (  0.0%) | SPAN=4, LAYER=4, PART=11
+========== [E2E-APP-001] 各步骤耗时汇总（总计 28202 ms） ==========
+   1. 前置·阶段0 云端建桥/建项目/关联用户/下发任务                                      1073 ms (  3.8%) | projectId=362, buildingId=21931, taskId=20965
+   2. 前置·阶段1 下载 common.db                                             233 ms (  0.8%) | 大小=284.0 KB, url=http://59.110.81.142:9000/public/f3/f3a8334d45974a618d805c0eeef2d477.db
+   3. 前置·阶段1 解析 common.db 桥型模板与 LEAF_OBJECT 允许病害                     1147 ms (  4.1%) | 模板节点=15, 选用病害=SLB-I-01,SLB-I-02,SLB-I-03
+   4. 前置·阶段1 JWT 登录 (POST /jwt/login)                                 139 ms (  0.5%) | user=znjc_demo, userId=227
+   5. 前置·阶段1 查询 user.db 地址 (GET /api/v2/user/{id}/sqlite)             151 ms (  0.5%) | 命中已有 user.db，跳过重新生成 | url=http://59.110.81.142:9000/public/92/922dd95715b94793be5566f053f5cd8a.db
+   6. 前置·阶段1 下载 user.db 并校验                                           227 ms (  0.8%) | 大小=396.0 KB（复用已有包）
+   7. 前置·阶段2 本地 SQLite 逆序写入 SPAN + B01 模板树                              5 ms (  0.0%) | SPAN=4, LAYER=4, PART=11
    8. 第一批同步·步骤10 抽取增量行并 snake_case → camelCase 组装                       2 ms (  0.0%) | objects=19
-   9. 第一批同步·步骤11 POST /api/v2/sync/upload（落库 + 重建 user.db）           5558 ms ( 31.0%) | code=0, url=http://59.110.81.142:9000/public/b5/b5ace232f31746cfab8368356bb5a9d3.db, size=392 KB
-  10. 第一批同步·步骤12 校验服务端结构树落库与父链                                        537 ms (  3.0%) | 已核对全部 15 个模板节点及桥梁未改动
-  11. 第二批·步骤1-2 冻结写入 + 生成 5 张测试 JPEG 与 uploadUuid                     139 ms (  0.8%) | 病害数=3, 图片数=5, 总大小=1.53 MB
-  12. 第二批·步骤3-4 POST /api/v2/sync/attachment/query（presign 前批量回查 5 项）      107 ms (  0.6%) | 全部 5 项 uploaded=false
-  13. 第二批·步骤5-6 POST /api/v2/sync/attachment/oss/presign（批量签发 5 个 PUT URL）      231 ms (  1.3%) | 已签发 5 个 PUT URL
-  14. 第二批·步骤7 PUT <uploadUrl> 直传 5 张原图至阿里云 OSS                        744 ms (  4.2%) | 5 张全部 HTTP 200, 总大小=1.53 MB
-  15. 第二批·步骤8-9 POST /api/v2/sync/attachment/oss/confirm（批量校验并登记 5 项）     1386 ms (  7.7%) | minioIds=[1610704, 1610705, 1610706, 1610707, 1610708], thumbMinioId 均为 null
-  16. 第二批·步骤3-4(复查) POST /api/v2/sync/attachment/query（confirm 后批量回查 5 项）      281 ms (  1.6%) | 全部 5 项 uploaded=true 且 minioId 一致
-  17. 第二批·步骤10 回填 minioId 并写入本地 SQLite + 组装载荷                          11 ms (  0.1%) | elements=1, diseases=3, diseaseDetails=3, attachments=5
-  18. 第二批·步骤11 POST /api/v2/sync/upload（构件/病害/附件/判定落库 + 重建 user.db）     5335 ms ( 29.8%) | code=0, url=http://59.110.81.142:9000/public/ee/ee80fe816aed4c2a8c59434a31bb1343.db, size=392 KB
-  19. 第二批·步骤12 校验落库结果（构件/锚定/3条病害/3条详情/5条附件/人工判定）                      526 ms (  2.9%) | 3条病害(附件数2/2/1)、3条详情、5条附件与人工判定断言全部通过
-  20. 第二批·步骤12(续) 校验 5 个 oss:// 双存储路由并读回原图字节                          545 ms (  3.0%) | 全部 5 个 oss:// 记录均读回原始字节一致
+   9. 第一批同步·步骤11 POST /api/v2/sync/upload（落库 + 重建 user.db）           6888 ms ( 24.4%) | code=0, url=http://59.110.81.142:9000/public/75/758492fa158b46d98e0240d8da499ac0.db, size=392 KB
+  10. 第一批同步·步骤12 校验服务端结构树落库与父链                                        678 ms (  2.4%) | 已核对全部 15 个模板节点及桥梁未改动
+  11. 第二批·步骤1-2 冻结写入 + 生成 5 张测试 JPEG 与 uploadUuid                     150 ms (  0.5%) | 病害数=3, 图片数=5, 总大小=1.53 MB
+  12. 第二批·步骤3-4 POST /api/v2/sync/attachment/query（presign 前批量回查 5 项）      148 ms (  0.5%) | 全部 5 项 uploaded=false
+  13. 第二批·步骤5-6 POST /api/v2/sync/attachment/oss/presign（批量签发 5 个 PUT URL）      277 ms (  1.0%) | 已签发 5 个 PUT URL
+  14. 第二批·步骤7 PUT <uploadUrl> 直传 5 张原图至阿里云 OSS                        713 ms (  2.5%) | 5 张全部 HTTP 200, 总大小=1.53 MB
+  15. 第二批·步骤8-9 POST /api/v2/sync/attachment/oss/confirm（批量校验并登记 5 项）     1962 ms (  7.0%) | minioIds=[1610727, 1610728, 1610729, 1610730, 1610731], thumbMinioId 均为 null
+  16. 第二批·步骤3-4(复查) POST /api/v2/sync/attachment/query（confirm 后批量回查 5 项）      319 ms (  1.1%) | 全部 5 项 uploaded=true 且 minioId 一致
+  17. 第二批·步骤10 回填 minioId 并写入本地 SQLite + 组装载荷                          17 ms (  0.1%) | elements=1, diseases=3, diseaseDetails=3, attachments=5
+  18. 第二批·步骤11 POST /api/v2/sync/upload（构件/病害/附件/判定落库 + 重建 user.db）     7591 ms ( 26.9%) | code=0, url=http://59.110.81.142:9000/public/97/974d03758e0c42cabeb93bc4a0654990.db, size=392 KB
+  19. 第二批·步骤12 校验落库结果（构件/锚定/3条病害/3条详情/5条附件/人工判定）                      885 ms (  3.1%) | 3条病害(附件数2/2/1)、3条详情、5条附件与人工判定断言全部通过
+  20. 第二批·步骤12(续) 校验 5 个 oss:// 双存储路由并读回原图字节                          714 ms (  2.5%) | 全部 5 个 oss:// 记录均读回原始字节一致
+  21. 第三批·步骤1-9 模拟重拍替换 1 张照片（OSS 直传，同 offlineUuid 新 uploadUuid）       541 ms (  1.9%) | newMinioId=1610733, 大小=175.2 KB
+  22. 第三批·步骤10 同步第二批 user.db 并标记离线更新与删除                               265 ms (  0.9%) | 更新=5(element/disease/detail/attachment/manual), 删除=4(object/disease/attachment/absent)
+  23. 第三批·步骤11 POST /api/v2/sync/upload（离线更新与删除 + 重建 user.db）        3171 ms ( 11.2%) | code=0, successCount=5, url=http://59.110.81.142:9000/public/9d/9de1615ba2484eda8515661dec39741f.db, size=392 KB
+  24. 第三批·步骤12 校验服务端更新/重拍替换/删除级联与重算                                   646 ms (  2.3%) | 5项更新(含照片重拍替换不翻倍)与4项删除/级联/重算断言全部通过
+  25. 第三批·步骤13 下载重建 user.db 校验更新与删除同步结果                               225 ms (  0.8%) | 重建 user.db 已验证全部更新/删除同步且 is_offline_data=0
 =================================================================================
 ```
 
-> **瓶颈观察**：经 `SqliteService` 批量查询去 N+1、消除 `bi_building` 重复查询及附件类型下推过滤后，端到端总耗时从 **101,084 ms** 降至 **17,913 ms**（缩短 **82.3%**）；两次 `POST /api/v2/sync/upload`（第 9、18 步）分别从 **45.5 s / 46.0 s** 降至 **5.56 s / 5.34 s**（合计占比降至 **60.8%**）。剩余耗时仍集中在接口内同步重建并上传 `user.db`（App 端请求超时仍建议按 §3.2 设置 ≥60~120 秒）；5 张照片（1.53 MB）走阿里云 OSS 直传全流程（回查 + 预签名 + 直传 + 确认 + 复查）合计仅约 **2.75 秒**（15.4%）。
+> **瓶颈观察**：三批全链路（含第三批 5 项离线更新、1 张照片重拍替换、4 项离线删除及下载重建 `user.db` 校验）总耗时 **28,202 ms**。其中第一、二批 `POST /api/v2/sync/upload`（第 9、18 步）分别耗时 **6.89 s / 7.59 s**（合计占比 **51.3%**），第三批混合更新与删除（第 23 步）耗时 **3.17 s**（占比 **11.2%**），主要开销在接口内同步重建并上传 `user.db`（App 端请求超时建议按 §3.2 设置 ≥60~120 秒）；第二批 5 张照片（1.53 MB）走阿里云 OSS 直传全流程（回查 + 预签名 + 直传 + 确认 + 复查）合计约 **3.42 秒**（12.1%），第三批重拍替换 1 张照片（175.2 KB）耗时 **0.54 秒**（1.9%）。
 
 ---
 
@@ -311,7 +317,7 @@ ORDER BY lo.id, dt.id;
   { "code": 0, "msg": "同步完成", "data": { "url": "http://<minio-host>:9000/public/ab/ab1234567890abcdef.db", "timestamp": 1713427200000, "size": "248 KB", "syncSuccessCount": 12, "syncFailureCount": 0, "syncErrors": [] } }
   ```
   当 `syncFailureCount > 0` 时，`msg` 为 `"同步部分完成，存在 N 条失败记录，请先处理后再覆盖本地库"`（`code` 仍为 `0`）。
-  **硬约束（防静默丢数据）**：App 必须校验 `data.syncFailureCount === 0`（且 `syncErrors` 为空）**并核对本批待同步增量总行数与 `data.syncSuccessCount` 一致**后才允许覆盖替换本地 `user.db`；若存在失败行或计数不一致，必须保留本地待同步行与 `upload_uuid`，弹窗展示失败明细供修正或重试。
+  **硬约束（防静默丢数据）**：App 必须校验 `data.syncFailureCount === 0`（且 `syncErrors` 为空）**并核对本批非删除增量行数（`offlineDeleted !== 1`）与 `data.syncSuccessCount` 一致**后才允许覆盖替换本地 `user.db`（删除行 `offlineDeleted === 1` 在服务端静默执行，不计入 `syncSuccessCount`，见 §7.3）；若存在失败行或计数不一致，必须保留本地待同步行与 `upload_uuid`，弹窗展示失败明细供修正或重试。
 - 数据已落库但 SQLite 重打包失败/返回 `null`：返回 `code=500`（msg 含 `同步上传成功，但重新打包数据库时发生异常` 或 `离线包生成失败`）。**此时业务数据已提交，勿重传业务载荷，改调 `POST /api/v2/user/{id}/sqlite` 仅重试出包。**
 - 未识别到当前用户（非正常 App 场景）：返回 `code=0`，`data` 为 `SyncResultVo`。
 - 管线抛出未捕获致命异常：整批回滚，`code=500`（msg 含 `离线数据上传并同步处理异常`）。
@@ -580,7 +586,7 @@ bi-biz (Service 层)
 | 3 | `processBuildingsRootIds` | 回填 `root_object_id` | 仅同批均命中 `uuidMap` 时回填 |
 | 4 | `processComponents` | 旧链构件 | **冻结段**，新功能不产生 |
 | 5 | `processElements` | 新链构件 | `objectUuid` 必填且反查 `PART`（本批+云端回查），缺失或失败计入 `errors` 不落库 |
-| 6 | `processDiseases` | 病害 | `building`/`object` 非空时反查失败计入 `errors` 不落库（删除优先）；新链带 `elementUuid` |
+| 6 | `processDiseases` | 病害 | `building`/`object` 非空时反查失败计入 `errors` 不落库（删除优先）；若 `buildingId`/`projectId` 为空且 `taskId` 非空，自动反查 `bi_task` 兜底回填；新链带 `elementUuid` |
 | 7 | `processDiseaseDetails` | 病害详情 | `diseaseUuid` 支持本批+云端回查，失败计入 `errors` 不落库 |
 | 8 | `processAttachments` | 附件元数据 | 删除优先 → 主体路由 → `minioId` 校验 → 重算 `attachment_count` |
 | 9 | `processSpanElementParts` | 构件-桥跨-部件锚定 | `element`/`span`/`part` 三 UUID 缺一即报错 |
@@ -641,6 +647,57 @@ bi:
 | `AssessSingleControlMark` | **物理删** | 是 | 自然唯一键 `(task_id, indicator_no)` |
 
 > 不可更新字段：`id` / `server_id`、`offline_uuid`、`is_offline_data`、`create_time`、`create_by`（`AttachmentMapper.xml` 的 `update` 已剔除 `create_by`/`create_time`/`is_offline_data`，App 提交载荷时也应剔除这些字段）。
+
+### 7.3 App 端离线更新与删除同步流程与载荷示例
+
+1. **前置刷新（避免旧状态覆盖）**：每次同步成功后，应先用服务端返回的最新 `user.db` 原子替换本地库，再在此基础上进行下一轮离线更新或删除（避免沿用旧的 `attachment_count` 或过期的 `is_offline_data=1` 标记）。
+2. **本地标记更新与删除（勿物理删本地行）**：
+   - **离线更新**：直接修改业务字段并置 `is_offline_data = 1, offline_deleted = 0`；**重拍/替换照片**时必须复用原附件 `offline_uuid`，为新图生成**新 `upload_uuid`**，先走 OSS 直传（`presign → PUT OSS → confirm`）拿到新 `minio_id` 后再更新本地行：
+     ```sql
+     UPDATE bi_element             SET name = ?, code = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?;
+     UPDATE bi_disease             SET description = ?, level = ?, quantity = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?;
+     UPDATE bi_disease_detail      SET length1 = ?, width = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?;
+     UPDATE bi_attachment          SET name = ?, minio_id = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?;
+     UPDATE bi_assess_manual_input SET efi = ?, is_offline_data = 1, offline_deleted = 0 WHERE offline_uuid = ?;
+     ```
+   - **离线删除**：置 `offline_deleted = 1, is_offline_data = 1`，UI 查询时统一过滤 `offline_deleted = 0` 使其立即隐藏：
+     ```sql
+     UPDATE bi_attachment          SET offline_deleted = 1, is_offline_data = 1 WHERE offline_uuid = ?;
+     UPDATE bi_disease             SET offline_deleted = 1, is_offline_data = 1 WHERE offline_uuid = ?;
+     UPDATE bi_assess_absent_mark  SET offline_deleted = 1, is_offline_data = 1 WHERE offline_uuid = ?;
+     UPDATE bi_object              SET offline_deleted = 1, is_offline_data = 1 WHERE offline_uuid = ?;
+     ```
+   - **未同步过的新增数据**：若确定从未上传过云端且无任何子引用，可随批提交 `offlineDeleted: 1`（服务端静默跳过），也可直接清理本地行。
+   - **删除 `bi_object` 节点**：服务端对 `bi_object` 执行逻辑删除且**不自动级联子树**；若需删除含子节点的 `SPAN`/`LAYER`，App 必须自底向上遍历其全部子节点并逐行标记 `offline_deleted = 1, is_offline_data = 1`。
+3. **组装混合载荷并提交 `POST /api/v2/sync/upload`**：更新行携带完整待改字段及 `offlineUuid`（`offlineDeleted: 0`）；删除行只需携带 `offlineUuid` 与 `offlineDeleted: 1`（无需再传 `minioId` 或重新上传文件）：
+   ```json
+   {
+     "syncUuid": "8eded033-6aab-4244-9302-84466b61d40e",
+     "clientInfo": "BridgeInspector-Vue/3.0.0",
+     "buildings": [],
+     "objects": [{ "offlineUuid": "u2span2-uuid", "offlineDeleted": 1 }],
+     "elements": [{ "offlineUuid": "elem-1-uuid", "objectUuid": "part-uuid", "name": "1号板(已修订)", "code": "EL-APP-1R", "offlineDeleted": 0 }],
+     "diseases": [
+       { "offlineUuid": "disease-2-uuid", "description": "App现场修订#2：复测更新", "level": "3", "quantity": "5", "offlineDeleted": 0 },
+       { "offlineUuid": "disease-3-uuid", "offlineDeleted": 1 }
+     ],
+     "diseaseDetails": [{ "offlineUuid": "detail-2-uuid", "diseaseUuid": "disease-2-uuid", "length1": 2.6, "width": 0.45, "offlineDeleted": 0 }],
+     "attachments": [
+       { "offlineUuid": "photo-2-uuid", "offlineSubjectUuid": "disease-2-uuid", "type": 1, "name": "replaced.jpg", "minioId": 1610800, "offlineDeleted": 0 },
+       { "offlineUuid": "photo-1-uuid", "offlineDeleted": 1 }
+     ],
+     "assessManualInputs": [{ "offlineUuid": "manual-uuid", "taskId": 20964, "elementUuid": "elem-1-uuid", "efi": 2, "offlineDeleted": 0 }],
+     "assessAbsentMarks": [{ "offlineUuid": "absent-uuid", "offlineDeleted": 1 }]
+   }
+   ```
+4. **服务端更新、删除与级联行为**：
+   - **更新**：按 `offlineUuid` 覆盖更新对应行；重拍照片（同 `offlineUuid` + 新 `minioId`）不会新增重复附件行，所属病害 `attachment_count` 保持不变。
+   - **删除 `bi_attachment`**：物理删除记录，并自动重算所属 `bi_disease.attachment_count`（如 2 → 1）。
+   - **删除 `bi_disease`**：物理删除病害，并**自动级联物理删除**其 `bi_disease_detail` 及病害类附件（`type=null/1/7`），避免误删桥梁/部件附件。
+   - **删除 `bi_assess_absent_mark`**：物理删除记录。
+   - **删除 `bi_object`**：逻辑删除（`del_flag='1'`），重建 `user.db` 时按 `del_flag='0'` 过滤不再下发。
+   - **注意返回值**：删除分支不累加 `syncSuccessCount`——**纯删除批次返回 `syncSuccessCount: 0`；混合批次（如 5 条更新 + 4 条删除）返回 `syncSuccessCount: 5, syncFailureCount: 0`**。App 端应校验 `syncFailureCount === 0` 且 `syncSuccessCount` 等于本批**非删除**增量行数。
+5. **下载并替换重建后的 `user.db`**：按 §2 步骤 13 下载新 `url` 原子替换本地库；新库中所有已删记录已移除、所有更新字段已生效、所有保留行 `is_offline_data` 与 `offline_deleted` 均为 `0`，病害 `attachment_count` 也已更新为服务端重算后的值。
 
 ---
 
@@ -705,7 +762,7 @@ SHOW TABLES LIKE 'bi_assess_%';                             -- 确认包含人�
 | `bi-biz` | `SyncUploadServiceImplTest` | 单测 / 9 | `bi_object` 收敛失败/`parentUuid` 校验、`element`/`disease`/`diseaseDetail` 外键阻断、删病害局部级联 |
 | `bi-biz` | `SqliteServiceTest` | 单测 / 7 | 两类包表清单、DDL、`upload_uuid` 列断言 |
 | `ruoyi-admin` | `OssV2AttachmentE2ETest` | E2E / 8 | 真实阿里云 OSS：presign/PUT/confirm、幂等、归属校验、Content-Type、混合失败、控制器校验 |
-| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 下载 `common.db`（21 个桥型模板）+ `GET` 复用/按需 `POST` 生成并下载 `user.db` → 按模板补充 `bi_object` 树 → 构件页录入 3 条病害与 5 张测试 JPEG（关联 `LEAF_OBJECT` 与 `PART`）→ 两批同步 + `query` 回查 + 阿里云 OSS 批量直传 + 人工判定落库（详见 §2.2 及实测耗时参考） |
+| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 下载 `common.db`（21 个桥型模板）+ `GET` 复用/按需 `POST` 生成并下载 `user.db` → 按模板补充 `bi_object` 树 → 构件页录入 3 条病害与 5 张测试 JPEG（关联 `LEAF_OBJECT` 与 `PART`）→ 三批同步（第三批含 5 条离线更新：构件/病害/详情/照片重拍替换/人工判定，以及 4 条离线删除：附件 `attachment_count` 重算、病害级联删、应设未设删、空 `SPAN` 逻辑删；最后下载重建 `user.db` 校验更新生效、删除移除及 `is_offline_data=0`）+ `query` 回查 + 阿里云 OSS 批量直传 + 人工判定落库（详见 §2.2 及实测耗时参考） |
 
 ### 10.2 本地执行命令（JDK 17 + Docker MySQL 3307 + MinIO 9000）
 
