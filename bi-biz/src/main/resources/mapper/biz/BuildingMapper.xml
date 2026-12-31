@@ -36,6 +36,8 @@
         <result property="parentId"       column="parent_id"        />
         <result property="parentName"     column="parent_name"      />
         <result property="parentObjectId" column="parent_object_id" />
+        <result property="templateId"     column="template_id"      />
+        <result property="templateName"   column="template_name"    />
     </resultMap>
 
     <sql id="selectBuildingVo">

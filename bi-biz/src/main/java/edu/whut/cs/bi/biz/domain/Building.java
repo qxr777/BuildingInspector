@@ -43,6 +43,11 @@ public class Building extends BaseEntity {
     private Long templateId;
 
     /**
+     * 模板名称，仅查询展示使用
+     */
+    private String templateName;
+
+    /**
      * 根对象ID
      */
     private Long rootObjectId;

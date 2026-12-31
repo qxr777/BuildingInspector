@@ -24,10 +24,12 @@
             join bi_object o on o.id = m.root_object_id and o.del_flag = '0'
             join bi_building p on p.root_object_id = o.parent_id and p.is_leaf = '0' and p.del_flag = '0'
         )
-        select b.id, b.name, b.area, b.line, b.is_leaf, p.id as parent_id
+        select b.id, b.name, b.area, b.line, b.is_leaf, p.id as parent_id,
+               o.template_object_id as template_id, t.name as template_name
         from matched m join bi_building b on b.id = m.id
         left join bi_object o on o.id = b.root_object_id and o.del_flag = '0'
         left join bi_building p on p.root_object_id = o.parent_id and p.is_leaf = '0' and p.del_flag = '0'
+        left join bi_template_object t on t.id = o.template_object_id and t.del_flag = '0'
         order by b.name, b.id
     </select>
 

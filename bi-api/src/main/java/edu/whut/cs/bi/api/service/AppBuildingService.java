@@ -67,9 +67,11 @@ public class AppBuildingService {
             throw new IllegalArgumentException("不支持的改名字段：" + key);
         }
     }
-    public record Bridge(Long id, String name, String area, String line, String isLeaf, List<Bridge> children) {
+    public record Bridge(Long id, String name, String area, String line, String isLeaf, Long templateId,
+                         String templateName, List<Bridge> children) {
         Bridge(Building b) {
-            this(b.getId(), b.getName(), b.getArea(), b.getLine(), b.getIsLeaf(), new ArrayList<>());
+            this(b.getId(), b.getName(), b.getArea(), b.getLine(), b.getIsLeaf(), b.getTemplateId(),
+                    b.getTemplateName(), new ArrayList<>());
         }
     }
 
