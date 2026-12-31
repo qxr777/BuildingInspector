@@ -144,6 +144,31 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 
 ```
 
+### 2.2 现场离线作业端到端工作流与涉及库表
+
+为便于 App 开发者对齐完整业务链路，以下流程与集成测试 `AppOfflineWorkflowE2ETest` 保持一致，覆盖从下载双库、展开桥型模板树、录入构件与病害到两批同步的全过程：
+
+| 阶段 | App 端动作 | 涉及库表（`common.db` / `user.db`） | 关键关联字段与说明 |
+|---|---|---|---|
+| **1. 准备离线双库** | 下载公共字典包 `common.db`；调用 `POST /api/v2/user/{id}/sqlite` 触发生成、再调用 `GET /api/v2/user/{id}/sqlite` 获取地址并下载 `user.db` | `common.db`：`bi_template_object`（共 21 个模板根节点 `B01.root`~`B21.root`）<br>`user.db`：`bi_project`、`bi_task`、`bi_building`、`bi_object` | 校验 `user.db` 已包含云端下发的 `bi_building`、`bi_task` 及 `ROOT`/`UNIT`（`is_offline_data=0`） |
+| **2. 指定桥型模板并展开结构树** | 现场将 `UNIT` 指定为 21 个桥型模板之一（如 `B01.root`），在 `UNIT` 下新增 `SPAN`，并按模板递归实例化 `LAYER`/`PART` 子树写入本地库 | `common.db`：`bi_template_object`（只读）<br>`user.db`：`bi_object`（写入 `is_offline_data=1`） | 保留 `template_object_id`、`props_json`、`gamma`、`omega`；`parent_uuid` 指向云端 `UNIT` 或上级 `SPAN`/`LAYER`（**注意**：`bi_object.is_main_component` 当前未写入服务端 `insertBiObject`/`updateBiObject` SQL） |
+| **3. 第一批同步** | 抽取 `is_offline_data=1` 的 `bi_object` 增量行，调 `POST /api/v2/sync/upload`（`buildings` 传 `[]`） | 服务端落库：`bi_object`、`bi_id_mapping`、`bi_sync_log` | 服务端最多 5 轮乱序收敛父链（允许 `PART → LAYER → SPAN` 乱序上报）并重建 `user.db` |
+| **4. 构件页录入与病害关联** | 在目标 `PART` 节点下创建构件与锚定，并在构件 `Element` 页录入病害；病害类型从 `common.db` 中该 `PART` 绑定的 `LEAF_OBJECT` 允许集合中选取 | `common.db`：`bi_template_object_leaf_object` → `bi_leaf_object` → `bi_lo_disease_type` → `bi_disease_type`<br>`user.db`：`bi_element`、`bi_span_element_part`、`bi_disease`、`bi_disease_detail`、`bi_assess_manual_input`、`bi_assess_absent_mark` | `bi_element.object_uuid` 与 `bi_disease.object_uuid` 均指向 `PART` 类型 `bi_object.offline_uuid`；`bi_disease.element_uuid` 指向构件；`bi_disease.leaf_object_id` 与 `disease_type_id` 直接透传 `common.db` 字典 ID |
+| **5. OSS 直传附件与第二批同步** | 先按 `POST /api/v2/sync/attachment/query`（≤500/片）回查已传清单；未传项走 `presign → PUT OSS → confirm` 取得 `minioId` 并可再次 `query` 校验 `uploaded=true` 后回填 `bi_attachment`，再提交第二批 `POST /api/v2/sync/upload` | `user.db`：`bi_attachment`（及上述业务表）<br>服务端落库：`bi_file_map`（`oss://` 前缀）、`bi_file_upload_registry`、`bi_attachment`、`bi_disease`（自动重算 `attachment_count`） | `bi_attachment.offline_subject_uuid` 指向 `bi_disease.offline_uuid`；OSS 直传不生成 `thumbMinioId` |
+
+**`common.db` 查询某 `PART` 模板节点允许关联的 `LEAF_OBJECT` 与病害类型示例：**
+
+```sql
+SELECT lo.id AS leaf_object_id, lo.code AS leaf_object_code, lo.name AS leaf_object_name,
+       dt.id AS disease_type_id, dt.code AS disease_type_code, dt.name AS disease_type_name
+FROM bi_template_object_leaf_object tolo
+JOIN bi_leaf_object lo ON lo.id = tolo.leaf_object_id
+JOIN bi_lo_disease_type lodt ON lodt.leaf_object_id = lo.id
+JOIN bi_disease_type dt ON dt.id = lodt.disease_type_id
+WHERE tolo.template_object_id = ?   -- 例：B01.part.slab 对应的 bi_template_object.id
+ORDER BY lo.id, dt.id;
+```
+
 ---
 
 ## 3. API 接口契约（App 端 / V2）
@@ -855,7 +880,7 @@ SHOW TABLES LIKE 'bi_span_component_part';                 -- 期望 0 行（空
 | `bi-biz` | `SyncUploadServiceImplTest` | 单测 / 9 | `bi_object` 收敛失败/`parentUuid` 校验、`element`/`disease`/`diseaseDetail` 外键阻断、删病害局部级联 |
 | `bi-biz` | `SqliteServiceTest` | 单测 / 7 | 两类包表清单、DDL、`upload_uuid` 列断言 |
 | `ruoyi-admin` | `OssV2AttachmentE2ETest` | E2E / 8 | 真实阿里云 OSS：presign/PUT/confirm、幂等、归属校验、Content-Type、混合失败、控制器校验 |
-| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 真实 SQLite + 两批同步 + 阿里云 OSS 直传 + 人工判定落库（评定段已清理） |
+| `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 下载 `common.db`（21 个桥型模板）+ 生成并下载 `user.db` → 按模板补充 `bi_object` 树 → 构件页录入关联 `LEAF_OBJECT` 与 `PART` → 两批同步 + 阿里云 OSS 直传 + 人工判定落库（详见 §2.2） |
 
 ### 11.2 本地执行命令（JDK 17 + Docker MySQL 3307 + MinIO 9000）
 
