@@ -28,6 +28,12 @@ public class ApiTaskV2Controller {
         return AjaxResult.success("新增成功", tasks.create(request));
     }
 
+    @PostMapping("/batch")
+    @RequiresPermissions("biz:project:edit")
+    public AjaxResult createBatch(@RequestBody(required = false) AppTaskService.BatchCreateRequest request) {
+        return AjaxResult.success("新增成功", tasks.createBatch(request));
+    }
+
     @ExceptionHandler(ServiceException.class)
     public AjaxResult businessError(ServiceException ex) {
         return AjaxResult.error(ex.getMessage());

@@ -88,4 +88,42 @@ class ApiTaskV2Test {
         mvc.perform(post("/api/v2/task").contentType(APPLICATION_JSON).content("{\"projectId\":1,\"buildingId\":2}"))
                 .andExpect(jsonPath("$.msg").value("未找到该检测项目"));
     }
+
+    @Test
+    void createsTasksInBatchAndRollsBackWhenAnyBridgeIsInvalid() throws Exception {
+        Project project = new Project();
+        project.setId(3001L);
+        project.setDelFlag("0");
+        Building first = new Building();
+        first.setId(1002L);
+        first.setIsLeaf("1");
+        Building second = new Building();
+        second.setId(1003L);
+        second.setIsLeaf("1");
+        when(projects.selectProjectById(3001L)).thenReturn(project);
+        when(buildings.selectBuildingById(1002L)).thenReturn(first);
+        when(buildings.selectBuildingById(1003L)).thenReturn(second);
+        when(tasks.insertTask(any())).thenReturn(1);
+
+        mvc.perform(post("/api/v2/task/batch").contentType(APPLICATION_JSON).content("""
+                {"projectId":3001,"buildingIds":[1002,1003]}
+                """)).andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.projectId").value(3001))
+                .andExpect(jsonPath("$.data.createdCount").value(2))
+                .andExpect(jsonPath("$.data.buildingIds[0]").value(1002))
+                .andExpect(jsonPath("$.data.buildingIds[1]").value(1003));
+        verify(tasks, times(2)).insertTask(any());
+
+        mvc.perform(post("/api/v2/task/batch").contentType(APPLICATION_JSON).content("""
+                {"projectId":3001,"buildingIds":[]}
+                """)).andExpect(jsonPath("$.msg").value("请选择桥梁"));
+
+        Building group = new Building();
+        group.setId(1001L);
+        group.setIsLeaf("0");
+        when(buildings.selectBuildingById(1001L)).thenReturn(group);
+        mvc.perform(post("/api/v2/task/batch").contentType(APPLICATION_JSON).content("""
+                {"projectId":3001,"buildingIds":[1002,1001]}
+                """)).andExpect(jsonPath("$.msg").value("请选择评定单元或单桥"));
+    }
 }
