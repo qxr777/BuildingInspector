@@ -7,16 +7,14 @@
 
 > **v2.1 重大变更（2026-12-29）**
 > 1. **双指南合并**：原《后端数据同步开发指南》全部有效内容（架构分层、十二段管线、DDL 治理、E2E 测试矩阵、调试排查 SQL）并入本文件，前后端共用一份权威契约。
-> 2. **最小范围清理**：移除 V2 通道 B（`/api/v2/sync/attachment/oss`、`handleDiseasePhotosZip`）、单桥 ZIP（`/api/v2/building/{id}/package`、`BuildingPackage`、`doGenerateBuildingSqlite`）及 5230 评定计算引擎与 4 张结果表映射（保留人工判定 3 表与 `AssessInputRowValidator`）。
-> 3. **V1 老版兼容性边界**：`ApiController.java`（`/api/upload/bridgeData`、`/api/upload/bridgeData/oss`、`/api/upload/bridgeDataImage` 等）及 `OssBridgeUploadUtil` **保持原样不动**。
-> 4. **方案 A 持久化 `upload_uuid`**：不建本地独立侧表，直接使用 `user.db` 中已预留的 `bi_attachment.upload_uuid TEXT` 列，并约定“仍有未完成预上传及挂接的附件时禁止覆盖替换 `user.db`”。
-> 5. **存量 MinIO 保留 + 增量 V2 仅走阿里云 OSS 直传**：V2 附件上传唯一路径为 `POST /api/v2/sync/attachment/oss/presign` → `PUT OSS` → `POST /api/v2/sync/attachment/oss/confirm`（配合 `/sync/attachment/query` 回查），以 `bi_file_map.newName` 的 `oss://` 前缀区分存储，**零 MySQL schema 改动**、对 ECS 既有 MinIO 文件零影响。
-> 6. **超 500 张大图量分片策略与 v1.6 缺陷修正**：补齐按 500 分片回查/逐批落盘 `minioId`/60 分钟 JWT 续期约定；对齐真实 SQLite DDL、WAL 安全替换与 `snake_case → camelCase` 转换示例。
+> 2. **方案 A 持久化 `upload_uuid`**：不建本地独立侧表，直接使用 `user.db` 中已预留的 `bi_attachment.upload_uuid TEXT` 列，并约定“仍有未完成预上传及挂接的附件时禁止覆盖替换 `user.db`”。
+> 3. **存量 MinIO 保留 + 增量 V2 仅走阿里云 OSS 直传**：V2 附件上传唯一路径为 `POST /api/v2/sync/attachment/oss/presign` → `PUT OSS` → `POST /api/v2/sync/attachment/oss/confirm`（配合 `/sync/attachment/query` 回查），以 `bi_file_map.newName` 的 `oss://` 前缀区分存储，**零 MySQL schema 改动**、对 ECS 既有 MinIO 文件零影响。
+> 4. **超 500 张大图量分片策略与 v1.6 缺陷修正**：补齐按 500 分片回查/逐批落盘 `minioId`/60 分钟 JWT 续期约定；对齐真实 SQLite DDL、WAL 安全替换与 `snake_case → camelCase` 转换示例。
 
 > **v2.5 变更（2026-12-30，v2.4 评审 P0/P1/P2 收口）**
 > 1. **修复 P0 `processBiObjects` 收敛失败静默丢弃**：5 轮后仍未收敛的结构节点显式计入 `syncErrors`/`syncFailureCount`，防止 App 门禁漏判导致整库覆盖丢节点；同步补充 App 端条数核对防线。
-> 2. **修复 P1-1/P1-4**：新增非 `ROOT` 结构节点拒绝空/`"0"` `parentUuid`（防孤儿根树）；移除 `OssV2AttachmentService`/`FileMapServiceImpl` 中 `bi-upload-large` 代码默认值，改为无默认 + fail-fast 校验。
-> 3. **补充 P1-2/P1-3 与 P2 细节**：§9.5 新增启动崩溃恢复逻辑与字节级 magic header 校验说明；§3.1.4 明确公共读桶安全权衡与私有桶签名替代方案、预签名 900s 过期重签指引；§3.2 补齐 `failureCount > 0` 响应 `msg` 示例；§10 修正 `bi_assess_%` 精确表数说明。
+> 2. **修复 P1-1/P1-4**：新增非 `ROOT` 结构节点拒绝空/`"0"` `parentUuid`（防孤儿根树）；移除 `OssV2AttachmentService`/`FileMapServiceImpl` 中硬编码 Bucket 默认值，改为无默认 + fail-fast 校验。
+> 3. **补充 P1-2/P1-3 与 P2 细节**：§3.1.4 明确公共读桶安全权衡与私有桶签名替代方案、预签名 900s 过期重签指引；§3.2 补齐 `failureCount > 0` 响应 `msg` 示例；§9 修正 `bi_assess_%` 说明。
 
 > **v2.4 变更（2026-12-30，第二轮严格评审收口）**
 > 1. **修正文档与代码不一致**：`bi_assess_absent_mark` 实际没有 `(task_id, unit_id, span_id, part_key)` 自然唯一键（仅 `offline_uuid` 唯一）；`bi_attachment` 真实 DDL 没有 `local_path`/`mime_type`/`file_name` 列（`upload_uuid` 是唯一预留给 App 的本地幂等列）；`bi_building`/`bi_task` 无 `is_offline_data` 列。
@@ -24,10 +22,10 @@
 > 3. **修正现场职责边界**：现场 App 可新增 `UNIT`（评定单元）节点（不仅是 `SPAN`/`LAYER`/`PART`），相应更新 §1.1 与 §4.1 `parentUuid` 约定。
 
 **历史版本摘要**：
-- v1.6（2026-10-27）：`calculate` 改由后端内部触发（App 不调）；`bi_span_component_part` 整链退役；人工判定三数组唯一写入通道收敛为 `sync/upload`。
+- v1.6（2026-10-27）：人工判定三数组唯一写入通道收敛为 `sync/upload`。
 - v1.5（2026-10-27）：新增 JTG/T 5230—2026 人工判定三数组（`assessManualInputs`/`assessAbsentMarks`/`assessSingleControlMarks`），`user.db` 增至 14 表。
-- v1.4（2026-10-21）：通道 A 附件预上传引入 `uploadUuid` 幂等登记、`/sync/attachment/batch`、`/sync/attachment/query` 及服务端自动缩略图。
-- v1.3（2026-10-20）：通道 A 按 `type` 路由主体、物理删除、`attachment_count` 重算；接入 5230 新链 `elements`/`spanElementParts`。
+- v1.4（2026-10-21）：附件预上传引入 `uploadUuid` 幂等登记与 `/sync/attachment/query`。
+- v1.3（2026-10-20）：附件按 `type` 路由主体、物理删除、`attachment_count` 重算；接入 5230 新链 `elements`/`spanElementParts`。
 
 ---
 
@@ -38,13 +36,12 @@
 3. [API 接口契约（App 端 / V2）](#3-api-接口契约app-端--v2)
 4. [载荷数据格式与字段规则](#4-载荷数据格式与字段规则)
 5. [SQLite 离线包与真实 DDL](#5-sqlite-离线包与真实-ddl)
-6. [后端实现架构（十二段管线与通道 A 内核）](#6-后端实现架构十二段管线与通道-a-内核)
+6. [后端实现架构（十二段管线）](#6-后端实现架构十二段管线)
 7. [离线删除与更新机制](#7-离线删除与更新机制)
 8. [错误处理、并发与已知边界](#8-错误处理并发与已知边界)
-9. [App 端实现参考（Vue.js + Capacitor）](#9-app-端实现参考vuejs--capacitor)
-10. [DDL 治理与上线预检](#10-ddl-治理与上线预检)
-11. [测试矩阵与调试排查](#11-测试矩阵与调试排查)
-12. [常见问题（FAQ）](#12-常见问题faq)
+9. [DDL 治理与上线预检](#9-ddl-治理与上线预检)
+10. [测试矩阵与调试排查](#10-测试矩阵与调试排查)
+11. [常见问题（FAQ）](#11-常见问题faq)
 
 ---
 
@@ -76,21 +73,13 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 | Element (`elements`) | `bi_element` | `ElementMapper` | 新规范构件，挂在 `PART` 节点上 |
 | Disease (`diseases`) | `bi_disease` | `DiseaseMapper` | 病害（新链带 `elementUuid`/`leafObjectId`/`diseaseTypeId`） |
 | DiseaseDetail (`diseaseDetails`) | `bi_disease_detail` | `DiseaseDetailMapper` | 病害测量详情 |
-| Attachment (`attachments`) | `bi_attachment` | `AttachmentMapper` | 附件/照片（仅走通道 A） |
+| Attachment (`attachments`) | `bi_attachment` | `AttachmentMapper` | 附件/照片（仅走阿里云 OSS 直传） |
 | SpanElementPart (`spanElementParts`) | `bi_span_element_part` | `SpanElementPartMapper` | 构件-桥跨-部件锚定关系（`isShared` 标记共用构件） |
 | AssessManualInput (`assessManualInputs`) | `bi_assess_manual_input` | `AssessManualInputMapper` | 构件级人工判定（EDDI/ESDI 覆盖/EFI/EAI/3.3.3 安全影响） |
 | AssessAbsentMark (`assessAbsentMarks`) | `bi_assess_absent_mark` | `AssessAbsentMarkMapper` | 应设未设部件标记（3.2.2-5 幻影件） |
 | AssessSingleControlMark (`assessSingleControlMarks`) | `bi_assess_single_control_mark` | `AssessSingleControlMarkMapper` | 单项控制命中标记（3.4.5 十六项） |
 
-**旧链与已退役项：**
-
-| 实体（载荷键） | 表名 | 状态 |
-|---|---|---|
-| Component (`components`) | `bi_component` | **冻结保留**（Web 病害 CRUD/旧 H21/报告/CBMS 仍依赖；新功能勿用，App 传 `[]`） |
-| ~~SpanComponentPart (`spanComponentParts`)~~ | ~~`bi_span_component_part`~~ | **已退役（v1.6）**：表已 `DROP`、管线段已删，勿传（携带会被忽略） |
-| ~~BiObjectComponent (`biObjectComponents`)~~ | ~~`bi_object_component`~~ | **从未在同步链路实现**，携带会被忽略 |
-
-**评定结果四表**（`bi_assess_element_result`、`bi_span_evaluation`、`bi_assess_unit_result`、`bi_assess_bridge_result`）仅由后端评定引擎写入，**不参与 `sync/upload`、不进入任何离线包**。
+| `Component`（`components`） | `bi_component` | 仅兼容保留（新功能勿用，App 传 `[]`） |
 
 ### 1.3 两类离线包与通道边界
 
@@ -100,7 +89,6 @@ App 离线采集 → 增量附件直传阿里云 OSS（presign → PUT OSS → c
 | `user.db` | 当前用户项目/任务/桥梁/双结构树/构件/病害/附件元数据 + 人工判定三表 | `sync/upload` 响应返回，或 `GET/POST /api/v2/user/{id}/sqlite` | 14 |
 
 - **字典 ID 透传规则**：`templateObjectId`、`leafObjectId`、`diseaseTypeId`、`materialDurabilityId` 均为 `common.db` 字典整数 ID 原样透传，不做 UUID 映射。
-- **V1 兼容边界**：`bi-api` 中 `ApiController.java`（`/api/upload/bridgeData`、`/api/upload/bridgeData/oss`、`/api/upload/bridgeDataImage` 等）为老版 App 整包上传方案，**保持原样不动**；`OssBridgeUploadUtil` 仅为 V1 服务，V2 不再依赖 OSS ZIP 通道。
 
 ---
 
@@ -240,7 +228,7 @@ ORDER BY lo.id, dt.id;
 | `PUT <uploadUrl>` | 直传文件至阿里云 OSS | HTTP 200（不经 ECS） | 是 | OSS URL 参数 |
 | `POST /api/v2/sync/attachment/oss/confirm` | 确认并登记元数据 | `BatchUploadResultVo`（1..50） | 是 | OSS URL 参数 |
 
-> **端点兼容性声明**：`POST /api/v2/sync/attachment` 与 `POST /api/v2/sync/attachment/batch`（旧 MinIO 经转）**仅作存量兼容保留，新版 App 严禁调用**；原 V2 通道 B（`POST /api/v2/sync/attachment/oss` 与 `handleDiseasePhotosZip`）已从代码库清理。新版 App 统一使用上表 OSS 直传四接口。
+> V2 附件上传统一使用上表阿里云 OSS 直传四接口。
 
 #### 3.1.2 按 `uploadUuid` 回查
 
@@ -285,7 +273,7 @@ ORDER BY lo.id, dt.id;
 - **展示 URL 解析规则（`oss://` 还原）**：`user.db` 的 `bi_file_map.new_name` 下发值若以 `oss://` 开头（如 `oss://v2-attachment/<uploadUuid>.jpg`），App 需在环境配置中维护与服务端 `oss.v2-attachment.public-url-prefix`（或默认 `https://<bucket>.<endpoint>`）一致的 `OSS_PUBLIC_BASE_URL`，去掉 `oss://` 前缀后拼接为 `<OSS_PUBLIC_BASE_URL>/<objectKey>`；若不以 `oss://` 开头则为存量 MinIO 文件，按原 `minio.url/bucket` 拼接。
 - **缩略图**：OSS 直传默认不生成额外缩略图文件（`thumbMinioId=null`），展示端直接对上述解析后的公网 URL 追加阿里云 OSS 图片处理参数（如 `?x-oss-process=image/resize,m_fill,w_1024,h_768/quality,q_50`）。
 - **对象归属校验**：`/sync/attachment/oss/confirm` 强制校验 `objectKey` 必须匹配 `<object-prefix><uploadUuid>`（可带 `.<ext>`），防止跨附件冒用对象。
-- **独立 Bucket 与 ACL 要求**：V2 附件直传**必须使用独立 Bucket**（默认 `bi-v2-attachment`，可通过 `OSS_V2_ATTACHMENT_BUCKET` 覆盖），设为**公共读（关闭公共写与 Bucket 列表权限）**，供 App/Web 通过 `publicUrl + ?x-oss-process=...` 直接读图；V1 整包 ZIP 的 `bi-upload-large` **保持私有**，两者严禁共用同一 Bucket。代码已移除 `bi-upload-large` 默认值，配置缺失将 fail-fast 报错（见 §8.2 第 10 项）。
+- **独立 Bucket 与 ACL 要求**：V2 附件直传**必须使用独立 Bucket**（默认 `bi-v2-attachment`，可通过 `OSS_V2_ATTACHMENT_BUCKET` 覆盖），设为**公共读（关闭公共写与 Bucket 列表权限）**，供 App/Web 通过 `publicUrl + ?x-oss-process=...` 直接读图。代码已移除硬编码 Bucket 默认值，配置缺失将 fail-fast 报错（见 §8.2 第 10 项）。
 - **公共读安全权衡与增强选项**：公共读模式下依赖 32 位随机不可枚举的 `uploadUuid` 作为 objectKey 且禁用 Bucket 列举，适合内网/低敏展示；若业务要求防止图片链接外泄（桥梁位置/病害信息敏感），应改用**私有 Bucket + 服务端签发时效 GET 签名 URL**（含 `?x-oss-process=` 处理参数）。
 - **预签名 URL 过期重签（900s）**：`presign` 返回的 `uploadUrl` 默认有效期 900 秒；若 `PUT` 返回 HTTP 403 且提示过期，App 只需**复用同一个 `uploadUuid`** 重新调用 `oss/presign` 获取新 URL 续传（`objectKey` 不变）。
 
@@ -297,7 +285,7 @@ ORDER BY lo.id, dt.id;
 | Content-Type | `application/json` |
 | 建议超时 | ≥ 60 秒（大批量可放宽至 120 秒） |
 
-**顶层载荷键（11 个实体数组 + 2 个信封键；未知键与已退役的 `spanComponentParts` 会被静默忽略）：**
+**顶层载荷键（11 个实体数组 + 2 个信封键；未知键会被静默忽略）：**
 
 ```json
 {
@@ -323,7 +311,7 @@ ORDER BY lo.id, dt.id;
   { "code": 0, "msg": "同步完成", "data": { "url": "http://<minio-host>:9000/public/ab/ab1234567890abcdef.db", "timestamp": 1713427200000, "size": "248 KB", "syncSuccessCount": 12, "syncFailureCount": 0, "syncErrors": [] } }
   ```
   当 `syncFailureCount > 0` 时，`msg` 为 `"同步部分完成，存在 N 条失败记录，请先处理后再覆盖本地库"`（`code` 仍为 `0`）。
-  **硬约束（防静默丢数据）**：App 必须校验 `data.syncFailureCount === 0`（且 `syncErrors` 为空）**并核对本批待同步增量总行数与 `data.syncSuccessCount` 一致**后才允许执行 §9.5 覆盖替换本地 `user.db`；若存在失败行或计数不一致，必须保留本地待同步行与 `upload_uuid`，弹窗展示失败明细供修正或重试。
+  **硬约束（防静默丢数据）**：App 必须校验 `data.syncFailureCount === 0`（且 `syncErrors` 为空）**并核对本批待同步增量总行数与 `data.syncSuccessCount` 一致**后才允许覆盖替换本地 `user.db`；若存在失败行或计数不一致，必须保留本地待同步行与 `upload_uuid`，弹窗展示失败明细供修正或重试。
 - 数据已落库但 SQLite 重打包失败/返回 `null`：返回 `code=500`（msg 含 `同步上传成功，但重新打包数据库时发生异常` 或 `离线包生成失败`）。**此时业务数据已提交，勿重传业务载荷，改调 `POST /api/v2/user/{id}/sqlite` 仅重试出包。**
 - 未识别到当前用户（非正常 App 场景）：返回 `code=0`，`data` 为 `SyncResultVo`。
 - 管线抛出未捕获致命异常：整批回滚，`code=500`（msg 含 `离线数据上传并同步处理异常`）。
@@ -334,10 +322,6 @@ ORDER BY lo.id, dt.id;
 |---|---|---|
 | `/api/v2/user/{id}/sqlite` | GET / POST | GET 查询最新用户包；POST 强制同步重建 `user.db` |
 | `/api/v2/common/sqlite` | POST | 生成并获取 `common.db`（11 张 5230 字典表） |
-
-### 3.4 5230 评定端点（已从代码库清理）
-
-> `Assess5230Controller`（`/biz/assess5230/**`）、评定计算引擎及四张结果表映射已从当前分支清理，以聚焦 App 离线数据同步。人工判定三表（`assessManualInputs` / `assessAbsentMarks` / `assessSingleControlMarks`）及其校验器 `AssessInputRowValidator` 仍保留并继续随 `sync/upload` 与 `user.db` 同步。
 
 ---
 
@@ -458,7 +442,7 @@ interface AssessSingleControlMark extends SyncEntityBase {
 | `7` | 病害 AD 图片 | `diseases[].offlineUuid` | 是 |
 | `6` | 桥梁正/侧立面照 | `user.db` 下发 `bi_building.offline_uuid`（载荷 `buildings` 仍传 `[]`，后端回查云端） | 否 |
 | `8` | 部件当前照片 | PART 节点（`objects[].offlineUuid`） | 否 |
-| `2` / `5` | 设备附件/标准文档 | **通道 A 不支持**，勿提交 | — |
+| `2` / `5` | 设备附件/标准文档 | **V2 同步不支持**，勿提交 | — |
 
 ---
 
@@ -557,11 +541,11 @@ CREATE TABLE IF NOT EXISTS bi_assess_single_control_mark (
 );
 ```
 
-> **说明（`upload_uuid` 持久化 — 方案 A）**：不建独立侧表。服务端 `SqliteService.java` 已在 `user.db` 的 `bi_attachment` 中预留 `upload_uuid TEXT` 列，App 在本地直接写入该列保存通道 A 幂等键（`sync/upload` 时仍由 §9.3 `EXCLUDED_KEYS` 剔除）。由于云端 `bi_attachment` 不存储 `upload_uuid`（仅存于 `bi_file_upload_registry`），服务端重建下发 `user.db` 时该列默认为 `NULL`。**硬约束：本地只要仍有未完成通道 A 预上传 + `sync/upload` 挂接的待传附件（或任意图片预上传失败），必须停在预上传阶段重试，禁止整库覆盖替换 `user.db`**（含手动刷新最新包），以免冲掉尚未同步的 `upload_uuid`。⚠ 注意：`bi_attachment` 真实 DDL **没有** `local_path`/`mime_type`/`file_name` 列，App 的本地文件路径、MIME、原始文件名等必须存于 App 侧独立本地存储，重建下发的 `user.db` 不会携带这些字段。
+> **说明（`upload_uuid` 持久化 — 方案 A）**：不建独立侧表。服务端 `SqliteService.java` 已在 `user.db` 的 `bi_attachment` 中预留 `upload_uuid TEXT` 列，App 在本地直接写入该列保存预上传幂等键（`sync/upload` 提交载荷时需剔除该字段）。由于云端 `bi_attachment` 不存储 `upload_uuid`（仅存于 `bi_file_upload_registry`），服务端重建下发 `user.db` 时该列默认为 `NULL`。**硬约束：本地只要仍有未完成 OSS 直传 + `sync/upload` 挂接的待传附件（或任意图片预上传失败），必须停在预上传阶段重试，禁止整库覆盖替换 `user.db`**（含手动刷新最新包），以免冲掉尚未同步的 `upload_uuid`。⚠ 注意：`bi_attachment` 真实 DDL **没有** `local_path`/`mime_type`/`file_name` 列，App 的本地文件路径、MIME、原始文件名等必须存于 App 侧独立本地存储，重建下发的 `user.db` 不会携带这些字段。
 
 ---
 
-## 6. 后端实现架构（十二段管线与通道 A 内核）
+## 6. 后端实现架构（十二段管线）
 
 ### 6.1 模块分层
 
@@ -578,7 +562,7 @@ bi-api (Controller / OSS 直传服务层)
 
 bi-biz (Service 层)
   ├── SyncUploadServiceImpl             十二段同步管线（单事务、逐行容错）
-  ├── SyncAttachmentServiceImpl         通道 A 幂等预上传/批量/回查/缩略图
+  ├── SyncAttachmentServiceImpl         预上传状态回查（query）与幂等支持
   ├── SqliteService                     两类离线包唯一生成点 + MinIO 上传
   ├── FileMapServiceImpl                双存储读/URL 路由（存量 MinIO + 新增 oss://）与入库
   ├── AssessInputRowValidator           人工判定三表逐行值域校验
@@ -606,32 +590,20 @@ bi-biz (Service 层)
 
 **事务边界**：`@Transactional(rollbackFor = Exception.class)`。各段循环内 `try/catch` 将异常写入 `SyncResultVo.errors` 并通过 `SqliteVo` 回传前端而不触发回滚；逃出循环的致命异常触发整批回滚；`bi_sync_log` 的插入与状态更新通过 `REQUIRES_NEW` 独立事务写入，业务回滚时失败批次的 `status=2` 审计记录仍会保留。
 
-### 6.3 `SyncAttachmentServiceImpl` 存量 MinIO 兼容内核（新版 App 请用 §3.1.4 OSS 直传）
+### 6.3 后端配置项与回查说明
 
-1. 归一化并校验 `uploadUuid`（`^[0-9a-f]{32}$`），校验文件非空与 ≤20MB；
-2. **幂等快路径**：查 `bi_file_upload_registry` 命中且原图 `bi_file_map` 存在 → 直接返回 `status=exists`（零 MinIO 流量）；若登记存在但 `bi_file_map` 缺失 → **硬失败**（`服务端登记状态不一致，请联系管理员`），绝不自动重传换 ID；
-3. 临时文件落盘（`finally` 删除）→ 原图 `storeFromFile`（`putObject` 成功后 DB 插入失败会自删对象）；
-4. 若 `thumbnail-enabled=true` 且为图片 → `ThumbPhotoUtils.createThumbnail(tmp, 1024, 768, 0.5f)` 另存；缩略图失败仅记 `warn`、`thumbMinioId=null`，不阻断原图；
-5. 插入 `bi_file_upload_registry`（`uk_file_upload_registry_upload_uuid` 兜底并发）；负方捕 `DuplicateKeyException` 后调用 `deleteFileMapById` 补偿删除自己写入的原图/缩略图，返回胜方结果（`exists`）；
-6. **批量与回查**：批内用 `Set` 去重（重复项确定性 `failed`）且按序执行（CPU 密集，并发由 App 批间控制）；回查单次 `IN` 查询并按请求顺序输出。
+`/sync/attachment/query` 由 `SyncAttachmentServiceImpl` 执行单次 `IN` 查询并按请求顺序输出；若 `bi_file_upload_registry` 登记存在但对应的 `bi_file_map` 记录缺失，返回 `uploaded=false`（确认登记接口则硬失败提示“服务端登记状态不一致，请联系管理员”）。
 
 **配置项（`ruoyi-admin/application.yml`）：**
 
 ```yaml
 oss:
-  bridge-upload:                 # 存量 V1 桥包直传（原样保留）
-    enabled: true
-    endpoint: https://oss-cn-beijing.aliyuncs.com
-    internal-endpoint: https://oss-cn-beijing-internal.aliyuncs.com
-    use-internal-endpoint: true
-    bucket-name: bi-upload-large
-    object-prefix: ""
-  v2-attachment:                 # 增量 V2 附件直传（合并在同一顶层 oss 键下！）
+  v2-attachment:                 # V2 附件直传
     enabled: ${OSS_V2_ATTACHMENT_ENABLED:false}  # 生产/测试环境需设 OSS_V2_ATTACHMENT_ENABLED=true
     endpoint: https://oss-cn-beijing.aliyuncs.com
     internal-endpoint: https://oss-cn-beijing-internal.aliyuncs.com
     use-internal-endpoint: true
-    bucket-name: ${OSS_V2_ATTACHMENT_BUCKET:bi-v2-attachment}  # 独立公共读 Bucket，严禁与 V1 私有大包共用
+    bucket-name: ${OSS_V2_ATTACHMENT_BUCKET:bi-v2-attachment}  # 独立公共读 Bucket
     object-prefix: v2-attachment/
     public-url-prefix: ""
     presign-expire-seconds: 900
@@ -641,8 +613,6 @@ bi:
   sync:
     attachment:
       max-file-bytes: 20971520   # 单文件硬上限（20MB）
-      max-batch-size: 20         # 仅存量 MinIO 兼容接口使用
-      thumbnail-enabled: true    # 仅作用于存量 MinIO 通道；OSS 直传不生成服务端缩略图
 ```
 
 ---
@@ -670,7 +640,7 @@ bi:
 | `AssessAbsentMark` | **物理删** | 是 | 仅 `offline_uuid` 唯一，**无** `(task_id, unit_id, span_id, part_key)` 自然键；重复记录需 App 端自控 |
 | `AssessSingleControlMark` | **物理删** | 是 | 自然唯一键 `(task_id, indicator_no)` |
 
-> 不可更新字段：`id` / `server_id`、`offline_uuid`、`is_offline_data`、`create_time`、`create_by`（`AttachmentMapper.xml` 的 `update` 已剔除 `create_by`/`create_time`/`is_offline_data`，App 载荷侧亦按 §9.3 剔除）。
+> 不可更新字段：`id` / `server_id`、`offline_uuid`、`is_offline_data`、`create_time`、`create_by`（`AttachmentMapper.xml` 的 `update` 已剔除 `create_by`/`create_time`/`is_offline_data`，App 提交载荷时也应剔除这些字段）。
 
 ---
 
@@ -686,219 +656,44 @@ bi:
 2. ~~**`processDiseaseDetails` 云端回查与阻断**~~：已补齐 `diseaseMapper.selectByOfflineUuid` 回查与 `null` 校验（失败计入 `syncErrors` 不落库）。
 3. ~~**`processElements` 非空外键阻断**~~：已补齐 `objectUuid` 反查 `null` 校验（失败计入 `syncErrors` 不落库）；`processDiseases` 仍建议 App 确保 `buildingUuid`/`objectUuid` 为云端既有或同批节点。
 4. ~~**`user.db` 中 `bi_attachment.upload_uuid` 列**~~：已在 `SqliteService.java`、`app-end/make_demo_user_db.py` 及 `SqliteServiceTest.java` 中预留 `upload_uuid TEXT` 列（服务端下发行默认 `NULL`）。
-5. ~~**V2 通道 B 代码清理**~~：已从 `ApiControllerV2.java` 移除 `/sync/attachment/oss`，并从 `IFileMapService`/`FileMapServiceImpl` 移除 `handleDiseasePhotosZip`（V1 `ApiController.java` 与 `OssBridgeUploadUtil.java` 原样保留）。
 6. **`AssessSingleControlMark` 唯一键规则**：DDL 已存在 `uk_assess_sc_task_indicator(task_id, indicator_no)`，换新 `offlineUuid` 重录会触发 `DuplicateKeyException` 并进入 `syncErrors`；**App 端修改同一项判定必须复用原 `offlineUuid`，若确需删后重录，需将 `offlineDeleted=1` 的删除项排在新增项之前或分两批提交**。
 7. **多设备并发编辑**：当前无设备锁，避免同一账号在多台设备同时离线编辑同一条记录。
 8. ~~**`bi_object` 五轮收敛失败静默丢弃（P0）**~~：**已修复**。`SyncUploadServiceImpl#processBiObjects` 在 5 轮循环结束后补记所有未收敛行到 `result.addError(ENTITY_OBJECT, offlineUuid, "5 轮收敛失败，父节点未找到")`，同时拒绝新增非 `ROOT` 节点使用空/`"0"` `parentUuid`。
 9. ~~**`Element.objectUuid` / `Disease.buildingUuid`·`objectUuid` 未阻断（P1）**~~：**已修复**。`processElements` 强制非删除行必填 `objectUuid` 且反查成功；`processDiseases` 在删除优先后，对非空 `buildingUuid`/`objectUuid` 反查失败均计入 `syncErrors` 阻断落库。
-10. ~~**OSS Bucket 代码默认值不一致（P1）**~~：**已修复**。`OssV2AttachmentService` 与 `FileMapServiceImpl` 的 `@Value("${oss.v2-attachment.bucket-name:}")` 已移除 `bi-upload-large` 默认值，缺失配置时分别通过 `validateConfig()` 与 `buildOssUrl()` fail-fast 报错。
+10. ~~**OSS Bucket 代码默认值不一致（P1）**~~：**已修复**。`OssV2AttachmentService` 与 `FileMapServiceImpl` 的 `@Value("${oss.v2-attachment.bucket-name:}")` 已移除硬编码 Bucket 默认值，缺失配置时分别通过 `validateConfig()` 与 `buildOssUrl()` fail-fast 报错。
 11. **删除级联（P1，局部已修）**：物理删 `bi_disease` 已同步级联删除其 `bi_disease_detail` 及病害类附件（`type=null/1/7`，避免误删 `type=6/8`）；`bi_object` 逻辑删仍不级联子树，App 需自底向上枚举子树并逐行置 `offlineDeleted=1`。
 12. **`AssessAbsentMark` 无自然唯一键、`AssessManualInput` 另有 `(task_id, element_uuid)` 唯一键（P1）**：两者换新 `offlineUuid` 重录分别会产生重复行 / 撞键进入 `syncErrors`；修改同一项判定必须复用原 `offlineUuid`（§7.2 已修正自然键描述）。
 13. ~~**致命异常无审计痕迹（P2）**~~：**已修复**。`SyncUploadServiceImpl` 已通过 `REQUIRES_NEW` 独立事务写入 `bi_sync_log` 的 `insert` 与 `updateStatus`，业务异常回滚时仍保留 `status=2` 失败记录。
-14. **OSS 直传“已 PUT 未 confirm”孤儿（P2）**：已上传 OSS 但未确认的对象无 `bi_file_upload_registry` 记录，§11.3 #4 的清理 SQL 覆盖不到，公共读桶会永久残留，需补充 OSS 生命周期或对账任务。
+14. **OSS 直传“已 PUT 未 confirm”孤儿（P2）**：已上传 OSS 但未确认的对象无 `bi_file_upload_registry` 记录，§10.3 #4 的清理 SQL 覆盖不到，公共读桶会永久残留，需补充 OSS 生命周期或对账任务。
 15. **同步请求内全量重建 `user.db`（P2）**：`/sync/upload` 在同一 HTTP 请求内同步执行 `generateUserSqliteSync`，大项目/多任务可能超过 §3.2 建议的 60~120s 超时；大批量场景需异步化或分页重建。
 16. **`bi_building.offline_uuid` 未兜底（P2）**：`insertBuildings` 未用 `offlineUuidOrNew`，存量桥梁 `offline_uuid` 为 NULL 时，type=6 立面照的 `offlineSubjectUuid` 反查会失败。
 
 ---
 
-## 9. App 端实现参考（Vue.js + Capacitor）
-
-### 9.1 安全 UUID 生成（禁止在生产使用 `Math.random()`）
-
-```javascript
-export function generateUuid() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  bytes[6] = (bytes[6] & 0x0f) | 0x40
-  bytes[8] = (bytes[8] & 0x3f) | 0x80
-  const hex = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-export const generateUploadUuid = () => generateUuid().replace(/-/g, '')
-```
-
-### 9.2 表单登录与单锁拦截器
-
-```javascript
-// 登录必须使用 application/x-www-form-urlencoded
-export async function login(username, password) {
-  const params = new URLSearchParams({ username, password })
-  const res = await axios.post('/jwt/login', params, {
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-  })
-  if (res.data.code !== 0) throw new Error(res.data.msg || '登录失败')
-  // 生产环境应使用 @capacitor/preferences 或系统加密存储，勿明文存 localStorage
-  return res.data
-}
-```
-
-### 9.3 `snake_case → camelCase` 载荷转换（必须执行）
-
-```javascript
-function toCamelCase(str) {
-  return str.replace(/_([a-z0-9])/g, (_, ch) => ch.toUpperCase())
-}
-
-// 剔除不可篡改审计列、server_id 及仅 App 本地使用的列：
-//   upload_uuid 存在于 bi_attachment；local_path/mime_type/file_name 为 App 侧本地字段
-//   （不在服务端 DDL 内），统一在此剔除，防止误传未知键
-const EXCLUDED_KEYS = new Set([
-  'server_id', 'local_path', 'upload_uuid', 'mime_type', 'file_name',
-  'create_by', 'create_time', 'update_by', 'update_time', 'is_offline_data'
-])
-
-// 仅提交本地增量变更行（严禁整表全量回传）
-function filterIncrementalRows(rows) {
-  return rows.filter(r => r.is_offline_data === 1 || r.offline_deleted === 1)
-}
-
-function mapRowToPayload(row) {
-  const out = {}
-  for (const [k, v] of Object.entries(row)) {
-    if (EXCLUDED_KEYS.has(k)) continue
-    out[toCamelCase(k)] = v
-  }
-  return out
-}
-```
-
-### 9.4 批量预上传（真并发池 ≤3 + 正确读取文件/MIME）
-
-```javascript
-async function readLocalFile(localPath, fileName = 'photo.jpg', mimeType = 'image/jpeg') {
-  const result = await Filesystem.readFile({ path: localPath, directory: Directory.Data })
-  const bytes = Uint8Array.from(atob(result.data), c => c.charCodeAt(0))
-  return new File([bytes], fileName, { type: mimeType })
-}
-
-async function runWithConcurrency(tasks, limit = 3) {
-  let next = 0
-  const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
-    while (next < tasks.length) {
-      const idx = next++
-      await tasks[idx]()
-    }
-  })
-  await Promise.all(workers)
-}
-
-// 阿里云 OSS 直传流程（V2 唯一附件上传路径）：
-// 1) presign：POST /api/v2/sync/attachment/oss/presign（≤50项/批）拿到 objectKey/uploadUrl；
-// 2) upload：使用并发池（limit ≤ 3）执行 fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: file })；
-// 3) confirm：POST /api/v2/sync/attachment/oss/confirm 拿回 minioId 并立刻写回本地 bi_attachment。
-// 遇失败保留 bi_attachment.upload_uuid，不覆盖 user.db，待下次先 query 后补传。
-```
-
-### 9.5 安全原子替换 SQLite（必清 WAL 伴生文件 + 备份回滚）
-
-```javascript
-// SQLite 文件头 16 字节魔数："SQLite format 3\0"（建议按原始字节对比，避免 JS 字符串处理 \0 差异）
-const SQLITE_MAGIC_BYTES = new Uint8Array([
-  0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
-  0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00
-])
-
-// 注：readFirstBytes / fileExists / closeAllDbConnections / openAndRunIntegrityCheck
-// 为平台适配桩函数，需按 Capacitor/Cordova SQLite 插件实际 API 实现。
-async function verifySqliteHeader(path) {
-  const stat = await Filesystem.stat({ path, directory: Directory.Data })
-  if (!stat.size || stat.size < 4096) {
-    throw new Error('离线包体积过小')
-  }
-  const head = await readFirstBytes(path, 16)
-  if (head.length !== 16 || !SQLITE_MAGIC_BYTES.every((b, i) => head[i] === b)) {
-    throw new Error('离线包不是有效的 SQLite 文件')
-  }
-}
-
-// App 启动崩溃恢复：若在备份旧库与重命名新库之间发生崩溃，启动时自动从 .bak 三件套恢复
-export async function recoverDatabaseIfNeeded(dbName = 'BridgeInspector.db') {
-  const backupPath = `${dbName}.bak`
-  if (await fileExists(dbName) || !(await fileExists(backupPath))) return
-  for (const suffix of ['', '-wal', '-shm']) {
-    if (await fileExists(`${backupPath}${suffix}`)) {
-      await Filesystem.rename({ from: `${backupPath}${suffix}`, to: `${dbName}${suffix}`, directory: Directory.Data })
-    }
-  }
-}
-
-export async function downloadAndReplaceDatabase(url, dbName = 'BridgeInspector.db') {
-  const tempPath = `${dbName}.tmp`
-  const backupPath = `${dbName}.bak`
-  const suffixes = ['', '-wal', '-shm']
-
-  // 1. 下载至临时文件并校验 magic header（未通过则立即终止，不动旧库）
-  await Filesystem.downloadFile({ url, path: tempPath, directory: Directory.Data })
-  try {
-    await verifySqliteHeader(tempPath)
-  } catch (err) {
-    await Filesystem.deleteFile({ path: tempPath, directory: Directory.Data }).catch(() => {})
-    throw new Error('下载的离线包校验失败: ' + err.message)
-  }
-
-  // 2. 冻结 UI 写操作并关闭所有活跃连接
-  await closeAllDbConnections()
-
-  // 3. 先备份旧库三件套（.db / -wal / -shm），绝不先删 WAL！备份失败直接中止
-  const backedUp = []
-  for (const suffix of suffixes) {
-    const src = `${dbName}${suffix}`
-    const dst = `${backupPath}${suffix}`
-    const exists = await fileExists(src)
-    if (!exists) continue
-    await Filesystem.rename({ from: src, to: dst, directory: Directory.Data }) // 严禁吞异常
-    backedUp.push(suffix)
-  }
-
-  // 4. 原子替换 → 打开执行 PRAGMA integrity_check；失败则完整回滚三件套
-  try {
-    await Filesystem.rename({ from: tempPath, to: dbName, directory: Directory.Data })
-    const integrity = await openAndRunIntegrityCheck(dbName) // 校验 PRAGMA integrity_check === 'ok'
-    if (integrity !== 'ok') {
-      throw new Error('PRAGMA integrity_check failed: ' + integrity)
-    }
-    for (const suffix of backedUp) {
-      await Filesystem.deleteFile({ path: `${backupPath}${suffix}`, directory: Directory.Data }).catch(() => {})
-    }
-  } catch (err) {
-    await Filesystem.deleteFile({ path: dbName, directory: Directory.Data }).catch(() => {})
-    for (const suffix of backedUp) {
-      await Filesystem.rename({ from: `${backupPath}${suffix}`, to: `${dbName}${suffix}`, directory: Directory.Data })
-    }
-    throw new Error('新离线包校验失败，已完整回滚旧库三件套: ' + err.message)
-  }
-}
-```
-
-> **并发写保护**：在开始同步（步骤 1）到 `downloadAndReplaceDatabase` 完成之前，App 必须禁用本地表单保存按钮或将新编辑写入内存/队列暂存，避免同步期间新增的数据被整库覆盖丢失。
-
----
-
-## 10. DDL 治理与上线预检
+## 9. DDL 治理与上线预检
 
 - **唯一允许手改的 DDL 文件**：`sql/prod_v2_sync_migration.sql`（幂等演进）；`sql/bi_schema.sql` 为生产快照，**禁止手工修改**。生产库变更必须由人工执行。
 - 关键演进段：
   - **第八·九部分**：`bi_attachment.offline_uuid` 去重并加唯一键 `uk_attachment_offline_uuid`；
   - **第八·十部分**：幂等预上传登记表 `bi_file_upload_registry`（`uk_file_upload_registry_upload_uuid`）；
-  - **第八·十一部分**：5230 评定六表（3 张人工判定 + 3 张结果）+ `bi_span_evaluation.unit_id`；
-  - **第八·十二部分**：`DROP TABLE IF EXISTS bi_span_component_part;`（退役旧锚定表）。
+  - **第八·十一部分**：人工判定三表（`bi_assess_manual_input`、`bi_assess_absent_mark`、`bi_assess_single_control_mark`）。
 
 **上线/测试库预检 SQL：**
 
 ```sql
 SHOW TABLES LIKE 'bi_file_upload_registry';
 SHOW INDEX FROM bi_file_upload_registry WHERE Key_name = 'uk_file_upload_registry_upload_uuid';
-SHOW TABLES LIKE 'bi_assess_%';                             -- 期望 6 张（3 张人工判定：manual_input/absent_mark/single_control_mark + 3 张历史结果表；本分支只同步人工判定 3 表）
-SHOW TABLES LIKE 'bi_span_component_part';                 -- 期望 0 行（空）
+SHOW TABLES LIKE 'bi_assess_%';                             -- 确认包含人工判定三表（manual_input/absent_mark/single_control_mark）
 -- 部署环境与 OSS 预检：
 -- 1) OSS_V2_ATTACHMENT_ENABLED=true 且已注入 OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET
--- 2) OSS_V2_ATTACHMENT_BUCKET 指向独立公共读 Bucket（关闭列表权限与公共写）；V1 bi-upload-large 保持私有
+-- 2) OSS_V2_ATTACHMENT_BUCKET 指向独立公共读 Bucket（关闭列表权限与公共写）
 ```
 
 ---
 
-## 11. 测试矩阵与调试排查
+## 10. 测试矩阵与调试排查
 
-### 11.1 自动化测试清单
+### 10.1 自动化测试清单
 
 | 模块 | 测试类 | 类型 / 用例数 | 覆盖要点 |
 |---|---|---|---|
@@ -911,7 +706,7 @@ SHOW TABLES LIKE 'bi_span_component_part';                 -- 期望 0 行（空
 | `ruoyi-admin` | `OssV2AttachmentE2ETest` | E2E / 8 | 真实阿里云 OSS：presign/PUT/confirm、幂等、归属校验、Content-Type、混合失败、控制器校验 |
 | `ruoyi-admin` | `AppOfflineWorkflowE2ETest` | E2E / 1 | 下载 `common.db`（21 个桥型模板）+ `GET` 复用/按需 `POST` 生成并下载 `user.db` → 按模板补充 `bi_object` 树 → 构件页录入 3 条病害与 5 张测试 JPEG（关联 `LEAF_OBJECT` 与 `PART`）→ 两批同步 + `query` 回查 + 阿里云 OSS 批量直传 + 人工判定落库（详见 §2.2 及实测耗时参考） |
 
-### 11.2 本地执行命令（JDK 17 + Docker MySQL 3307 + MinIO 9000）
+### 10.2 本地执行命令（JDK 17 + Docker MySQL 3307 + MinIO 9000）
 
 ```bash
 export JAVA_HOME=/Users/qixin/Library/Java/JavaVirtualMachines/corretto-17.0.14/Contents/Home
@@ -931,7 +726,7 @@ mvn -pl ruoyi-admin -am \
 
 > **踩坑提醒**：修改 `bi-biz`/`bi-api` 后若用 `mvn spring-boot:run` 联调，必须先执行 `mvn -pl bi-biz,bi-api -am install -DskipTests`，否则会加载 `~/.m2` 中的旧 jar。
 
-### 11.3 常用排查 SQL
+### 10.3 常用排查 SQL
 
 ```sql
 -- 1) 最近同步批次（注意：批内存在逐行错误时 status 仍可能为 1）
@@ -958,23 +753,21 @@ WHERE r.create_time < DATE_SUB(NOW(), INTERVAL 30 DAY)
   AND a1.id IS NULL AND a2.id IS NULL;
 ```
 
-> 仓库内排查与联调工具：`app-end/make_demo_user_db.py`（生成现场离线两阶段样例 `user.db`）；`sync_test_tool.py` 与 `json/BI-API.postman_collection.json` 仍包含旧 MinIO 通道或已清理端点示例，联调前请以本文档 §3 契约为准并按需更新。
+> 仓库内排查与联调工具：`app-end/make_demo_user_db.py`（生成现场离线两阶段样例 `user.db`）；联调前请以本文档 §3 契约为准。
 
 ---
 
-## 12. 常见问题（FAQ）
+## 11. 常见问题（FAQ）
 
 - **Q1：为什么不能直接把 `user.db` 的 `SELECT *` 行放进 `/sync/upload`？**  
-  SQLite 为 `snake_case`，后端 `fastjson` 反序列化要求 `camelCase`，必须经过 §9.3 转换并剔除本地专用列。
+  SQLite 为 `snake_case`，后端 `fastjson` 反序列化要求 `camelCase`，提交前需做字段名转换并剔除本地专用列。
 - **Q2：`bi_object` 增量新增（含新增 `UNIT`）时要不要重传云端下发的 `ROOT`/`UNIT` 节点？**  
   不需要。`parentUuid` 直接引用 `user.db` 中 `ROOT`/`UNIT` 的 `offline_uuid`，服务端会回查云端补齐。
 - **Q3：重拍病害照片如何避免重复附件行和 `attachment_count` 翻倍？**  
   保留原附件 `offlineUuid`，为新照片生成**新 `uploadUuid`** 直传 OSS 并 confirm 拿新 `minioId`，再提交 `attachments[]`，服务端按 `offlineUuid` 覆盖更新并重算数量。
 - **Q4：返回 `服务端登记状态不一致，请联系管理员` 怎么办？**  
   说明 `bi_file_upload_registry` 指向的 `bi_file_map` 记录已缺失，**不要换 `uploadUuid` 硬传**，交后端排查存储/数据库一致性。
-- **Q5：V1 老版 App 上传接口和 `OssBridgeUploadUtil` 还能删吗？**  
-  **不能**。为兼容老版 App，V1 的 `/api/upload/bridgeData`、`/api/upload/bridgeData/oss` 等接口保持原样不动；仅 V2 通道 B（`/api/v2/sync/attachment/oss`）废止移除。
-- **Q6：为什么新旧 `user.db` 替换后有时出现旧数据或打不开库？**  
-  服务端生成的是 WAL 模式 SQLite，替换主 `.db` 前未删除旧 `-wal`/`-shm` 文件会导致日志错乱，务必使用 §9.5 的完整替换流程。
-- **Q7：切换为阿里云 OSS 直传会影响 ECS 上已有的 MinIO 历史文件吗？**  
+- **Q5：为什么新旧 `user.db` 替换后有时出现旧数据或打不开库？**  
+  服务端生成的是 WAL 模式 SQLite，替换主 `.db` 前未清理/备份旧 `-wal`/`-shm` 伴生文件会导致日志错乱，替换时需关闭连接并同步处理 `.db`、`-wal`、`-shm` 三件套（建议先备份，校验 `PRAGMA integrity_check === 'ok'` 失败则回滚）。
+- **Q6：切换为阿里云 OSS 直传会影响 ECS 上已有的 MinIO 历史文件吗？**  
   **不会**。新方案采用“存量 MinIO 保留 + 增量 V2 走 OSS 直传”并存模式：仅对新增 V2 直传记录在 `bi_file_map.newName` 写入 `oss://` 前缀，`FileMapServiceImpl` 自动按前缀路由读流与 URL，历史 MinIO 文件不迁移、不修改，MySQL 也无需改表结构。
