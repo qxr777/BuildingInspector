@@ -150,7 +150,10 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
             processAssessSingleControlMarks(dataMap.get("assessSingleControlMarks"), result, loginName, uuidMap);
 
             final String finalSyncUuid = syncUuid;
-            runInNewTransaction(() -> syncLogMapper.updateStatus(finalSyncUuid, 1, "同步成功"));
+            final String finalRemark = result.getFailureCount() > 0
+                    ? String.format("部分成功（成功 %d，失败 %d）", result.getSuccessCount(), result.getFailureCount())
+                    : String.format("同步成功（成功 %d，失败 0）", result.getSuccessCount());
+            runInNewTransaction(() -> syncLogMapper.updateStatus(finalSyncUuid, 1, finalRemark));
 
         } catch (Exception e) {
             log.error("离线同步失败", e);
@@ -233,6 +236,8 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
                         processedUuids.add(item.getOfflineUuid());
                         roundCount++;
                         if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
+                            // 先持久化 update_by/update_time，再执行逻辑删除（del_flag='1'）
+                            biObjectMapper.updateBiObject(item);
                             biObjectMapper.deleteBiObjectById(item.getId());
                             continue;
                         }
@@ -340,6 +345,9 @@ public class SyncUploadServiceImpl implements ISyncUploadService {
                 if (Integer.valueOf(1).equals(item.getOfflineDeleted())) {
                     if (existing != null) {
                         uuidMap.put(item.getOfflineUuid(), existing.getId());
+                        existing.setUpdateBy(loginName);
+                        existing.setUpdateTime(DateUtils.getNowDate());
+                        elementMapper.updateElement(existing);
                         elementMapper.deleteElementById(existing.getId());
                     }
                     continue;

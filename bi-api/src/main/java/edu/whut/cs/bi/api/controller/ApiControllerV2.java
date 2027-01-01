@@ -1,6 +1,9 @@
 package edu.whut.cs.bi.api.controller;
 
+import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.domain.AjaxResult;
+import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.common.enums.OperatorType;
 import com.ruoyi.common.utils.StringUtils;
 import edu.whut.cs.bi.api.dto.OssConfirmRequestDto;
 import edu.whut.cs.bi.api.dto.OssPresignRequestDto;
@@ -75,6 +78,7 @@ public class ApiControllerV2 {
     /**
      * 触发为用户生成 SQLite 离线包
      */
+    @Log(title = "生成用户级SQLite离线包", businessType = BusinessType.EXPORT, operatorType = OperatorType.MOBILE)
     @PostMapping("/user/{id}/sqlite")
     @ResponseBody
     @ApiOperation("手动触发生成用户级SQLite")
@@ -108,6 +112,7 @@ public class ApiControllerV2 {
     /**
      * 上传同步离线端采集的数据 JSON 包
      */
+    @Log(title = "离线数据同步上传", businessType = BusinessType.OTHER, operatorType = OperatorType.MOBILE, isSaveRequestData = false, isSaveResponseData = false)
     @PostMapping("/sync/upload")
     @ResponseBody
     @ApiOperation("离线数据同步上传")
@@ -235,6 +240,7 @@ public class ApiControllerV2 {
      * V2 增量附件直传阿里云 OSS：批量申请预签名 PUT URL（存量 MinIO 不受影响）。
      * 请求体：{"items":[{"uploadUuid":"...","fileName":"a.jpg","contentType":"image/jpeg","fileSize":812345}]}
      */
+    @Log(title = "OSS附件直传预签名", businessType = BusinessType.OTHER, operatorType = OperatorType.MOBILE, isSaveResponseData = false)
     @PostMapping("/sync/attachment/oss/presign")
     @ResponseBody
     @ApiOperation("批量申请阿里云OSS直传预签名URL")
@@ -257,6 +263,7 @@ public class ApiControllerV2 {
      * V2 增量附件直传阿里云 OSS：批量确认直传完成并登记 bi_file_map / bi_file_upload_registry。
      * 请求体：{"items":[{"uploadUuid":"...","objectKey":"v2-attachment/...","fileName":"a.jpg"}]}
      */
+    @Log(title = "OSS附件直传确认", businessType = BusinessType.INSERT, operatorType = OperatorType.MOBILE)
     @PostMapping("/sync/attachment/oss/confirm")
     @ResponseBody
     @ApiOperation("批量确认阿里云OSS直传完成")

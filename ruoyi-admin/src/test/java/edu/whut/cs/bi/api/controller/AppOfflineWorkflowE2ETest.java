@@ -17,6 +17,7 @@ import edu.whut.cs.bi.biz.domain.Element;
 import edu.whut.cs.bi.biz.domain.FileMap;
 import edu.whut.cs.bi.biz.domain.Project;
 import edu.whut.cs.bi.biz.domain.SpanElementPart;
+import edu.whut.cs.bi.biz.domain.SyncLog;
 import edu.whut.cs.bi.biz.domain.Task;
 import edu.whut.cs.bi.biz.mapper.AssessAbsentMarkMapper;
 import edu.whut.cs.bi.biz.mapper.AssessManualInputMapper;
@@ -30,6 +31,7 @@ import edu.whut.cs.bi.biz.mapper.FileMapMapper;
 import edu.whut.cs.bi.biz.mapper.ProjectMapper;
 import edu.whut.cs.bi.biz.mapper.ProjectUserMapper;
 import edu.whut.cs.bi.biz.mapper.SpanElementPartMapper;
+import edu.whut.cs.bi.biz.mapper.SyncLogMapper;
 import edu.whut.cs.bi.biz.mapper.TaskMapper;
 import edu.whut.cs.bi.biz.service.IFileMapService;
 import org.junit.jupiter.api.AfterEach;
@@ -212,7 +214,11 @@ public class AppOfflineWorkflowE2ETest {
     @Autowired
     private AssessAbsentMarkMapper absentMarkMapper;
     @Autowired
+    private SyncLogMapper syncLogMapper;
+    @Autowired
     private IFileMapService fileMapService;
+
+    private String lastSyncUuid;
 
     private Path appDb;
     private Path commonDb;
@@ -413,6 +419,13 @@ public class AppOfflineWorkflowE2ETest {
             assertEquals(slabTemplate.id, slabNode.getTemplateObjectId(), "PART 节点应保留 common.db 中的 template_object_id");
             assertEquals(slabTemplate.props, slabNode.getPropsJson(), "PART 节点应保留 common.db 中的 props_json");
             assertEquals("PART", slabNode.getNodeType(), "目标节点类型应为 PART");
+            assertEquals(loginUsername(), slabNode.getCreateBy(), "第一批新增结构节点应记录当前操作用户 createBy");
+            SyncLog batch1Log = syncLogMapper.selectBySyncUuid(lastSyncUuid);
+            assertNotNull(batch1Log, "第一批同步应写入 bi_sync_log");
+            assertEquals(userId, batch1Log.getUserId(), "bi_sync_log 应记录操作用户 userId");
+            assertEquals(1, batch1Log.getStatus(), "第一批同步日志状态应为成功(1)");
+            assertTrue(batch1Log.getRemark() != null && batch1Log.getRemark().contains("成功 19，失败 0"),
+                    "第一批 bi_sync_log remark 应记录成功/失败条数: " + batch1Log.getRemark());
 
             for (TemplateNode tn : templateNodes) {
                 BiObject synced = biObjectMapper.selectByOfflineUuid(templateIdToUuid.get(tn.id));
@@ -658,6 +671,16 @@ public class AppOfflineWorkflowE2ETest {
             assertEquals(u1s1Node.getId(), savedAbsent.getSpanId());
             assertEquals(u1Node.getId(), savedAbsent.getUnitId());
             assertEquals("bearing", savedAbsent.getPartKey());
+            assertEquals(loginUsername(), savedElement.getCreateBy(), "第二批新增构件应记录操作用户 createBy");
+            assertEquals(loginUsername(), savedDiseases.get(0).getCreateBy(), "第二批新增病害应记录操作用户 createBy");
+            assertEquals(loginUsername(), savedManual.getCreateBy(), "第二批新增人工判定应记录操作用户 createBy");
+            assertEquals(loginUsername(), savedAbsent.getCreateBy(), "第二批新增应设未设标记应记录操作用户 createBy");
+            SyncLog batch2Log = syncLogMapper.selectBySyncUuid(lastSyncUuid);
+            assertNotNull(batch2Log, "第二批同步应写入 bi_sync_log");
+            assertEquals(userId, batch2Log.getUserId(), "第二批 bi_sync_log 应记录操作用户 userId");
+            assertEquals(1, batch2Log.getStatus(), "第二批同步日志状态应为成功(1)");
+            assertTrue(batch2Log.getRemark() != null && batch2Log.getRemark().contains("失败 0"),
+                    "第二批 bi_sync_log remark 应记录成功/失败条数: " + batch2Log.getRemark());
 
             for (int i = 0; i < attUuids.size(); i++) {
                 int dIdx = attDiseaseIndex.get(i);
@@ -796,6 +819,16 @@ public class AppOfflineWorkflowE2ETest {
             AssessManualInput updatedManual = manualInputMapper.selectByOfflineUuid(p + "manual");
             assertNotNull(updatedManual);
             assertEquals(updatedEfi, updatedManual.getEfi(), "人工判定 EFI 应已更新为 2");
+            assertEquals(loginUsername(), updatedElement.getUpdateBy(), "第三批更新构件应记录操作用户 updateBy");
+            assertEquals(loginUsername(), updatedDisease2.getUpdateBy(), "第三批更新病害应记录操作用户 updateBy");
+            assertEquals(loginUsername(), replacedAtt.getUpdateBy(), "第三批替换附件应记录操作用户 updateBy");
+            assertEquals(loginUsername(), updatedManual.getUpdateBy(), "第三批更新人工判定应记录操作用户 updateBy");
+            SyncLog batch3Log = syncLogMapper.selectBySyncUuid(lastSyncUuid);
+            assertNotNull(batch3Log, "第三批同步应写入 bi_sync_log");
+            assertEquals(userId, batch3Log.getUserId(), "第三批 bi_sync_log 应记录操作用户 userId");
+            assertEquals(1, batch3Log.getStatus(), "第三批同步日志状态应为成功(1)");
+            assertTrue(batch3Log.getRemark() != null && batch3Log.getRemark().contains("成功 5，失败 0"),
+                    "第三批 bi_sync_log remark 应记录成功/失败条数: " + batch3Log.getRemark());
             timer.end("5项更新(含照片重拍替换不翻倍)与4项删除/级联/重算断言全部通过");
 
             timer.begin("第三批·步骤13 下载重建 user.db 校验更新与删除同步结果");
@@ -1165,7 +1198,8 @@ public class AppOfflineWorkflowE2ETest {
     }
 
     private JsonNode upload(String token, Map<String, Object> payload) throws Exception {
-        payload.put("syncUuid", UUID.randomUUID().toString());
+        lastSyncUuid = UUID.randomUUID().toString();
+        payload.put("syncUuid", lastSyncUuid);
         payload.put("clientInfo", "AppOfflineWorkflowE2ETest/1.0");
         payload.put("taskId", null); // 键保留模拟 App，taskId 以各行业务列为准
         MvcResult result = mockMvc.perform(post("/api/v2/sync/upload")
